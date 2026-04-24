@@ -1,0 +1,15 @@
+{
+    "box_degrees": [
+        2,
+        2,
+        2,
+        2
+    ],
+    "boxes_captured": "0000",
+    "current_player": false,
+    "edges": "1111111100000",
+    "scores": [
+        0,
+        0
+    ]
+}

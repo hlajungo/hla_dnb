@@ -1,0 +1,10 @@
+目前 AI 使用的抽象
+dots_and_boxes 專案提供: AI 接口統一
+AI_Interface 虛基類協議，強制要求  get_best_move 和 get_name()
+AI_Adapter 適配器，接受 AI_Interface 協議，接收 AI 類和名字，把所有 AI 都包成 std::uniptr<AI_Adapter>。
+std::unique_ptr<AI_Interface> players[2]; 就能作為兩個 AI。
+
+qt_standalone1 專案提供: AI 工廠，AI 工廠打包了資源方法，包括超參數 getName, std::uniptr<AI_Adapter> 和 configWidget。
+AIFactory 虛基類協議，強制要求 getName, createConfigWidget, createAI 方法
+XXXFactory 工廠類，接受 AI_Factory 協議，統一 AI 方法上下文。
+AIRegistry 註冊類，單例類，接受 XXXFactory 的記憶化，提供  QMap<QString, std::shared_ptr<AIFactory>> 和 std::vector<QString> m_names; 來提供遍歷工廠的方法。

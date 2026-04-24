@@ -1,0 +1,28 @@
+# cmake compile cheetsheet
+
+cmake -S dots_and_boxes -B build/dots_and_boxes
+cmake --build build/dots_and_boxes
+cmake --install build/dots_and_boxes --prefix ./install/dots_and_boxes
+
+cmake -S standalone/ -B build/standalone
+cmake --build build/standalone
+./build/standalone/dots_and_boxes_standalone
+cmake --install build/standalone/ --prefix ./install/standalone
+
+cmake -S test/ -B build/test
+cmake --build build/test
+ctest --test-dir ./build/test --output-on-failure
+
+cmake -S documentation/ -B build/documentation
+cmake --build build/documentation --target GenerateDocs
+open build/documentation/doxygen/html/index.html
+
+# gen ctags
+
+ctags -R --langmap=c++:+.cu .
+
+cmake -S qt_standalone1 -B build/qt_standalone1
+cmake --build build/qt_standalone1 && ./build/qt_standalone1/qt_standalone1
+
+cmake -S alphazero -B build/alphazero
+cmake --build build/alphazero && ./build/alphazero/alphazero
