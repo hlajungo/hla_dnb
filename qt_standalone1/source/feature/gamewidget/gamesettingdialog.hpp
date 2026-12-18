@@ -6,19 +6,19 @@
 #include <QtWidgets/QVBoxLayout>
 /*
  */
-class GameSettingDialog: public QDialog {
+class Game_setting_dialog: public QDialog {
   Q_OBJECT
 private:
-  PlayerSettingSection *m_p1Section, *m_p2Section;
+  Player_setting_section *m_p1Section, *m_p2Section;
 public:
-  explicit GameSettingDialog(QWidget* parent= nullptr): QDialog(parent) {
+  explicit Game_setting_dialog(QWidget* parent= nullptr): QDialog(parent) {
     // UI
     setWindowTitle("New Game Setting");
     resize(400, 350);
     auto* layout= new QVBoxLayout(this);
-    m_p1Section= new PlayerSettingSection("Player 1 (Red)");
+    m_p1Section= new Player_setting_section("Player 1 (Red)");
     layout->addWidget(m_p1Section);
-    m_p2Section= new PlayerSettingSection("Player 2 (Blue)");
+    m_p2Section= new Player_setting_section("Player 2 (Blue)");
     layout->addWidget(m_p2Section);
     auto* btnBox= new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     btnBox->button(QDialogButtonBox::Ok)->setText("Start Game");
@@ -27,6 +27,6 @@ public:
     connect(btnBox, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(btnBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
   }
-  PlayerConfig getP1Config() const { return m_p1Section->getConfig(); }
-  PlayerConfig getP2Config() const { return m_p2Section->getConfig(); }
+  Player_config get_p1_config() const { return m_p1Section->get_config(); }
+  Player_config get_p2_config() const { return m_p2Section->get_config(); }
 };

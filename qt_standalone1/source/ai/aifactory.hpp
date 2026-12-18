@@ -1,22 +1,21 @@
 #pragma once
+#include "ai_config_widgets.hpp"
 #include <QtCore/QDebug>
 #include <QtCore/QMap>
 #include <QtCore/QString>
-#include "ai_config_widgets.hpp"
 #include <ai/ai_adapter.hpp>
 #include <memory>
 #include <vector>
-//#include <game.hpp>
 class AIFactory {
 public:
   virtual ~AIFactory()= default;
   // 1. AI 的顯示名稱 (如 "Basic MCTS")
   virtual QString getName() const= 0;
   // 2. 創建該 AI 對應的設定面板 UI
-  virtual AIConfigWidget* createConfigWidget(QWidget* parent= nullptr) const= 0;
+  virtual Ai_config_widget* createConfigWidget(QWidget* parent= nullptr) const= 0;
   // 3. 創建實際的 AI 物件 (回傳 AI_Interface 指標)
   // 注意：如果回傳 nullptr，代表這是「人類玩家」
-  virtual std::unique_ptr<AI_Interface> createAI(const QVariantMap& params) const= 0;
+  virtual std::unique_ptr<Ai_interface> createAI(const QVariantMap& params) const= 0;
 };
 class AIRegistry {
 public:

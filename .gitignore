@@ -1,13 +1,43 @@
 # compiled stuff
 /build
+/build_*/
 /install
 /.cache
+/.cpm_cache/
 /.vscode
 /cpm_modules
+/venv
+/venv_win
+*.o
+*.a
+*.so
+CMakeUserPresets.json
 
-# macOS
+# local work directory
+/work/
+
+# Python cache & ML weights
+__pycache__/
+*.py[cod]
+*.onnx
+*.onnx.data
+
+# logs, traces & local notes
+tmp.txt
+out.txt
+cheet_sheet.txt
+*.log
+*_trace_tree.txt
+agy_*.txt
+
+# editors & OS
 .DS_Store
+.idea/
+*.swp
+*.swo
+*~
 
 # ctags
 **/tags
 
+.aider*

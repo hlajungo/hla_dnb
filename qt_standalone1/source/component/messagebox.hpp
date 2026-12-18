@@ -6,14 +6,14 @@
 #include <QtWidgets/QVBoxLayout>
 #include <QtWidgets/QWidget>
 #include <vector>
-// --- 環形緩衝區 (保留原邏輯) ---
-template<typename T> class CircularBuf {
+// --- 環形緩衝區 (保留原邏輯，更改命名規範) ---
+template<typename T> class Circular_buf {
   std::vector<T> buffer;
   int front= 0;
   int back= 0;
   int capacity;
 public:
-  explicit CircularBuf(int cap): buffer(cap + 1), capacity(cap + 1) {}
+  explicit Circular_buf(int cap): buffer(cap + 1), capacity(cap + 1) {}
   bool empty() const { return front == back; }
   bool full() const { return (back + 1) % capacity == front; }
   int size() const { return (back - front + capacity) % capacity; }
@@ -26,13 +26,13 @@ public:
     if(!empty()) front= (front + 1) % capacity;
   }
   void clear() { front= back= 0; }
-  // 迭代器
+  // 迭代器 (保持標準小寫，以支援範圍 for 迴圈)
   class iterator {
-    const CircularBuf* buf;
+    const Circular_buf* buf;
     int idx;
     int remaining;
   public:
-    iterator(const CircularBuf* b, int i, int r): buf(b), idx(i), remaining(r) {}
+    iterator(const Circular_buf* b, int i, int r): buf(b), idx(i), remaining(r) {}
     bool operator!=(const iterator& other) const { return remaining != other.remaining; }
     const T& operator*() const { return buf->buffer[idx]; }
     iterator& operator++() {
@@ -44,12 +44,13 @@ public:
   iterator begin() const { return iterator(this, front, size()); }
   iterator end() const { return iterator(this, 0, 0); }
 };
-// --- 新版 MessageBox (繼承 QWidget) ---
-class MessageBox: public QWidget {
+// --- 新版 Message_box (繼承 QWidget) ---
+class Message_box: public QWidget {
   Q_OBJECT
 public:
-  explicit MessageBox(QWidget* parent= nullptr, int maxLines= 100, QString title= "Logs")
-      : QWidget(parent), m_maxLines(maxLines), m_buffer(maxLines) {
+  explicit Message_box(
+      QWidget* parent= nullptr, int max_lines= 100, QString title= "Logs")
+      : QWidget(parent), m_max_lines(max_lines), m_buffer(max_lines) {
     // 1. 設定視窗屬性
     // 設定固定大小或最小大小 (可根據需要調整)
     resize(300, 250);
@@ -58,59 +59,49 @@ public:
     layout->setContentsMargins(1, 1, 1, 1); // 留一點邊框線
     layout->setSpacing(0);                  // 標題和內容緊貼
     // 3. 標題欄 (用 Label 模擬)
-    m_titleLabel= new QLabel(title, this);
-    m_titleLabel->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-    m_titleLabel->setFixedHeight(25); // 固定標題高度
+    m_title_label= new QLabel(title, this);
+    m_title_label->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    m_title_label->setFixedHeight(25); // 固定標題高度
     // 4. 文字內容區
-    m_textEdit= new QTextEdit(this);
-    m_textEdit->setReadOnly(true);
-    m_textEdit->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    m_text_edit= new QTextEdit(this);
+    m_text_edit->setReadOnly(true);
+    m_text_edit->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     // 5. 加入佈局
-    layout->addWidget(m_titleLabel);
-    layout->addWidget(m_textEdit);
+    layout->addWidget(m_title_label);
+    layout->addWidget(m_text_edit);
     // 6. 套用樣式 (模擬原來的深色風格)
-    applyStyles();
-    // 7. (可選) 增加陰影效果讓它更有浮動感
-    // auto* shadow = new QGraphicsDropShadowEffect(this);
-    // shadow->setBlurRadius(10);
-    // shadow->setColor(QColor(0, 0, 0, 100));
-    // shadow->setOffset(0, 2);
-    // setGraphicsEffect(shadow);
+    apply_styles();
   }
   // 提供原本的 append 介面
   void append(const QString& msg) {
     // 判斷是否在最底部 (為了自動捲動)
-    QScrollBar* sb= m_textEdit->verticalScrollBar();
-    bool atBottom= (sb->value() >= (sb->maximum() - 5));
+    QScrollBar* sb= m_text_edit->verticalScrollBar();
+    bool at_bottom= (sb->value() >= (sb->maximum() - 5));
     m_buffer.push_back(msg);
     // 優化：如果緩衝區還沒滿，直接加；滿了就重繪 (避免文字無限增長佔用記憶體)
-    if(m_buffer.size() < m_maxLines) {
-      m_textEdit->append(msg);
+    if(m_buffer.size() < m_max_lines) {
+      m_text_edit->append(msg);
     } else {
-      fullRefresh();
+      full_refresh();
       // 刷新後因為內容變動，需要強制捲到底部
-      if(atBottom) atBottom= true;
+      if(at_bottom) at_bottom= true;
     }
     // 自動捲動
-    if(atBottom) { sb->setValue(sb->maximum()); }
+    if(at_bottom) { sb->setValue(sb->maximum()); }
   }
-  void clearAll() {
+  void clear_all() {
     m_buffer.clear();
-    m_textEdit->clear();
+    m_text_edit->clear();
   }
   // 設定標題文字
-  void setText(const QString& text) {
-    // 為了通用性，這裡如果不只是 Log，可以當作顯示一般訊息
-    // 這裡示範簡單的 append，或者你可以改用 setText 來顯示單條訊息
-    append(text);
-  }
+  void set_text(const QString& text) { append(text); }
 private:
-  void fullRefresh() {
-    m_textEdit->clear();
-    // 利用 range-based for loop 遍歷 CircularBuf
-    for(const auto& line: m_buffer) { m_textEdit->append(line); }
+  void full_refresh() {
+    m_text_edit->clear();
+    // 利用 range-based for loop 遍歷 Circular_buf
+    for(const auto& line: m_buffer) { m_text_edit->append(line); }
   }
-  void applyStyles() {
+  void apply_styles() {
     // 整體背景與邊框
     this->setStyleSheet(R"(
             QWidget {
@@ -152,8 +143,8 @@ private:
         )");
   }
 private:
-  int m_maxLines;
-  CircularBuf<QString> m_buffer;
-  QLabel* m_titleLabel;
-  QTextEdit* m_textEdit;
+  int m_max_lines;
+  Circular_buf<QString> m_buffer;
+  QLabel* m_title_label;
+  QTextEdit* m_text_edit;
 };

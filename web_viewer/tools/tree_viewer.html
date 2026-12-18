@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <title>Dots & Boxes Search Tree Viewer</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: monospace, 'Segoe UI', sans-serif; }
+    body, html { width: 100%; height: 100%; overflow: hidden; background: #1e1e1e; color: #d4d4d4; }
+    #app { display: flex; flex-direction: column; width: 100vw; height: 100vh; }
+
+    header { height: 48px; background: #252526; border-bottom: 1px solid #333; display: flex; align-items: center; padding: 0 16px; gap: 12px; font-size: 13px; z-index: 10; flex-shrink: 0; }
+    .main-container { display: flex; flex: 1; position: relative; overflow: hidden; }
+    #canvas-container { flex: 1; position: relative; background: #181818; cursor: grab; overflow: hidden; }
+    #canvas-container:active { cursor: grabbing; }
+    canvas#treeCanvas { display: block; width: 100%; height: 100%; }
+
+    /* 無 CSS 動畫延遲，防止開關或拖曳時 Canvas 被橫向拉扯成橢圓 */
+    aside {
+      width: 440px;
+      min-width: 260px;
+      max-width: 80vw;
+      background: #252526;
+      border-left: 1px solid #333;
+      display: flex;
+      flex-direction: column;
+      z-index: 10;
+      position: relative;
+    }
+    aside.collapsed {
+      display: none !important;
+    }
+
+    /* 中央垂直分隔線拖曳手柄 */
+    #sidebarResizer {
+      position: absolute;
+      left: -5px;
+      top: 0;
+      bottom: 0;
+      width: 10px;
+      cursor: col-resize;
+      background: transparent;
+      z-index: 999;
+    }
+    #sidebarResizer:hover, #sidebarResizer.active {
+      background: #0e639c;
+    }
+
+    .sidebar-header { padding: 12px 16px; background: #2d2d2d; border-bottom: 1px solid #333; font-weight: bold; display: flex; justify-content: space-between; align-items: center; font-size: 14px; }
+    .sidebar-content { padding: 14px; overflow-y: auto; flex: 1; font-size: 13px; line-height: 1.5; display: flex; flex-direction: column; gap: 12px; }
+
+    button, input { background: #333; color: #fff; border: 1px solid #555; padding: 5px 10px; border-radius: 4px; font-size: 13px; }
+    button { cursor: pointer; }
+    button:hover { background: #444; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-upload { background: #0e639c; border: none; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 13px; color: #fff; }
+    .btn-upload:hover { background: #1177bb; }
+    input[type="file"] { display: none; }
+    input[type="text"] { width: 120px; padding: 4px 8px; }
+    input[type="text"]:focus { outline: none; border-color: #0e639c; }
+
+    .inspector-card { background: #1e1e1e; padding: 12px; border-radius: 6px; border: 1px solid #333; }
+    .inspector-card-title { color: #4ec9b0; font-weight: bold; border-bottom: 1px dashed #444; padding-bottom: 4px; margin-bottom: 8px; font-size: 13px; }
+    .inspector-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; font-size: 12px; }
+    .label { color: #888; }
+
+    .mask-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+    .mask-card { background: #242424; border: 1px solid #3a3a3a; border-radius: 4px; padding: 4px; text-align: center; }
+    .mask-name { font-size: 10px; color: #9cdcfe; margin-bottom: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .thumb-canvas { background: #141414; border: 1px solid #333; border-radius: 4px; }
+
+    .visits-table { width: 100%; border-collapse: collapse; font-size: 11px; margin-top: 4px; }
+    .visits-table th, .visits-table td { border: 1px solid #333; padding: 4px; text-align: left; vertical-align: middle; }
+    .visits-table th { background: #2a2a2a; color: #aaa; }
+    .status-badge { display: inline-block; background: #2a2d2e; border: 1px solid #444; border-radius: 3px; padding: 1px 4px; color: #ce9178; font-size: 10px; }
+    .jump-btn { background: #0e639c; color: #fff; border: 1px solid #1177bb; padding: 2px 6px; border-radius: 3px; font-size: 11px; cursor: pointer; }
+  </style>
+</head>
+<body>
+
+<div id="app">
+  <header>
+    <button id="btnOpenThemeModal" title="設定節點顏色語言與規則" style="background: transparent; border: 1px solid #444; padding: 4px 8px; font-size: 16px; display: flex; align-items: center; justify-content: center; cursor: pointer;">⚙️</button>
+    <label class="btn-upload">
+      📁 導入檔案
+      <input type="file" id="fileInput">
+    </label>
+    <span id="fileInfo" style="color: #888;">尚未載入檔案</span>
+
+    <div style="flex: 1;"></div>
+
+    <span>Visit ID 導航:</span>
+    <input type="text" id="visitIdInput" placeholder="輸入 Visit ID..." disabled>
+    <button id="btnPrevDirect" title="直接前往上一個 Visit ID (<<)" disabled>&lt;&lt;</button>
+    <button id="btnPrevLca" title="前往上一個的 LCA 或直接跳轉 (<)" disabled>&lt;</button>
+    <span id="currentIdDisplay" style="min-width: 60px; text-align: center; font-weight: bold;">-</span>
+    <button id="btnNextLca" title="前往下一個的 LCA 或直接跳轉 (>)" disabled>&gt;</button>
+    <button id="btnNextDirect" title="直接前往下一個 Visit ID (>>)" disabled>&gt;&gt;</button>
+
+    <button id="resetViewBtn" style="margin-left: 10px;">居中視角</button>
+    <button id="toggleSidebar" style="margin-left: 10px;">資訊欄</button>
+  </header>
+
+  <div class="main-container">
+    <div id="canvas-container">
+      <!-- 左上角 Call Stack 提示視窗 -->
+      <div id="stackOverlay" style="position: absolute; top: 12px; left: 16px; background: rgba(30,30,30,0.85); border: 1px solid #444; border-radius: 6px; padding: 10px 14px; font-size: 11px; z-index: 5; pointer-events: none; min-width: 220px; box-shadow: 0 4px 12px rgba(0,0,0,0.5);">
+        <div style="color: #4ec9b0; font-weight: bold; margin-bottom: 6px; display: flex; justify-content: space-between;">
+          <span>CALL STACK (呼叫堆疊)</span>
+          <span id="stackDepth" style="color: #aaa;">Depth: 1</span>
+        </div>
+        <div id="stackStatusText" style="color: #ffb74d; margin-bottom: 6px; font-size: 10px; display: none;"></div>
+        <div id="stackItems" style="display: flex; flex-direction: column-reverse; gap: 3px; max-height: 220px; overflow-y: auto;"></div>
+      </div>
+
+      <canvas id="treeCanvas"></canvas>
+    </div>
+
+    <!-- 右側資訊欄 -->
+    <aside id="sidebar">
+      <div id="sidebarResizer" title="左右拖動調整資訊欄大小"></div>
+      <div class="sidebar-header">
+        <span>節點詳細資訊</span>
+        <button id="closeSidebar" style="background: none; border: none; color: #aaa; font-size: 16px; cursor: pointer;">×</button>
+      </div>
+      <div class="sidebar-content" id="sidebarContent">
+        <p style="color: #777; text-align: center; margin-top: 40px;">請點擊節點查看數據，雙擊節點展開子局面</p>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<!-- 顏色語言設定視窗 -->
+<div id="themeModal" style="display: none; position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0,0,0,0.65); z-index: 100; align-items: center; justify-content: center;">
+  <div style="background: #252526; border: 1px solid #444; border-radius: 8px; width: 620px; max-width: 90vw; padding: 20px; box-shadow: 0 8px 24px rgba(0,0,0,0.6); display: flex; flex-direction: column; gap: 14px;">
+    <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #333; padding-bottom: 10px;">
+      <h3 style="font-size: 15px; color: #4ec9b0;">🎨 節點顏色語言規則 (自訂條件樣式)</h3>
+      <button id="btnCloseThemeModal" style="background: none; border: none; font-size: 18px; color: #aaa; cursor: pointer;">✕</button>
+    </div>
+
+    <div style="font-size: 11px; color: #888; line-height: 1.4;">
+      由上至下匹配，第一條符合的規則將生效。可用變數：<code style="color:#ce9178;">is_leaf</code>, <code style="color:#ce9178;">score</code>, <code style="color:#ce9178;">empty</code>, <code style="color:#ce9178;">in_stack</code>, <code style="color:#ce9178;">visits_count</code>。
+    </div>
+
+    <!-- 棋盤開關 -->
+    <div style="display: flex; align-items: center; gap: 8px; background: #1e1e1e; padding: 8px 12px; border-radius: 4px; border: 1px solid #333;">
+      <input type="checkbox" id="chkShowSimBoard" checked style="cursor: pointer;">
+      <label for="chkShowSimBoard" style="cursor: pointer; font-size: 13px; color: #eee;">啟用左下角「互動棋盤模擬器」</label>
+    </div>
+
+    <div id="ruleListContainer" style="display: flex; flex-direction: column; gap: 8px; max-height: 320px; overflow-y: auto;"></div>
+    <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #333; padding-top: 12px;">
+      <button id="btnAddRule" style="background: #2a2d2e; border: 1px solid #4ec9b0; color: #4ec9b0;">+ 新增規則</button>
+      <div style="display: flex; gap: 8px;">
+        <button id="btnResetTheme" style="background: #3e3e42;">恢復預設</button>
+        <button id="btnSaveTheme" style="background: #0e639c; font-weight: bold;">套用並儲存</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 左下角互動棋盤 HUD (支援整體拖曳邊界拉伸縮放與滾輪縮放) -->
+<div id="simBoardHud" style="position: fixed; bottom: 20px; left: 20px; z-index: 50; background: rgba(26, 26, 26, 0.96); border: 1px solid #444; border-radius: 10px; padding: 14px; box-shadow: 0 6px 20px rgba(0,0,0,0.6); display: flex; flex-direction: column; width: 340px; min-width: 200px; max-width: 800px; transform-origin: bottom left;">
+  <div id="simHudResizer" style="position: absolute; right: 0; top: 0; width: 14px; height: 14px; cursor: nesw-resize; z-index: 60;" title="拖曳縮放整個面板">
+    <svg width="12" height="12" viewBox="0 0 12 12" style="position: absolute; right: 2px; top: 2px; fill: #666;">
+      <path d="M10 2 L2 10 M10 6 L6 10 M10 10 L10 10" stroke="#666" stroke-width="1.5" stroke-linecap="round"/>
+    </svg>
+  </div>
+
+  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; flex-shrink: 0;">
+    <span style="font-size: 13px; font-weight: bold; color: #4ec9b0;">🎮 局面模擬器</span>
+    <div>
+      <button id="simUndoBtn" style="padding: 3px 8px; font-size: 11px; background: #3e3e42; color: #fff; border: 1px solid #555; border-radius: 4px; cursor: pointer;">Undo</button>
+      <button id="simResetBtn" style="padding: 3px 8px; font-size: 11px; background: #3e3e42; color: #fff; border: 1px solid #555; border-radius: 4px; cursor: pointer;">Reset</button>
+    </div>
+  </div>
+
+  <div style="display: flex; gap: 16px; font-size: 12px; margin-bottom: 8px; flex-shrink: 0;">
+    <span style="color: #f44336; font-weight: bold;">Player A: <span id="simScoreA">0</span></span>
+    <span style="color: #2196f3; font-weight: bold;">Player B: <span id="simScoreB">0</span></span>
+    <span style="color: #ccc;">當前回合: <span id="simTurn" style="color: #f44336; font-weight: bold;">A</span></span>
+  </div>
+
+  <div id="simBoardContainer" style="width: 100%; display: flex; align-items: center; justify-content: center; flex: 1;"></div>
+</div>
+
+<!-- 1. 載入設定與測試註冊引擎 -->
+<script src="../config.js"></script>
+<script src="../test_js/test_runner.js"></script>
+
+<!-- 2. 引入產品核心模組 -->
+<script src="../js/position.js"></script>
+<script src="../js/parser.js"></script>
+<script src="../js/entry_inspector.js"></script>
+<script src="../js/tree_layout.js"></script>
+<script src="../js/call_stack_manager.js"></script>
+<script src="../js/color_theme_engine.js"></script>
+<script src="../js/game_simulator.js"></script>
+<script src="../js/interactive_board.js"></script>
+<script src="../js/viewer_store.js"></script>
+
+<!-- 3. 依 config.js 自動載入 test_js/ 下的所有測試並執行 onBoot -->
+<script>
+  if (window.TestRunner) {
+    window.TestRunner.boot('../test_js/');
+  }
+</script>
+
+<!-- ========================================================================= -->
+<!-- 模組 1: UI 佈局、側邊欄拖曳與 HUD 縮放控制                              -->
+<!-- ========================================================================= -->
+<script>
+(() => {
+  // 1. 右側節點資訊欄拖曳寬度
+  const sidebar = document.getElementById('sidebar');
+  const resizer = document.getElementById('sidebarResizer');
+  if (sidebar && resizer) {
+    let isDraggingResizer = false;
+
+    resizer.addEventListener('mousedown', (e) => {
+      isDraggingResizer = true;
+      resizer.classList.add('active');
+      document.body.style.cursor = 'col-resize';
+      document.body.style.userSelect = 'none';
+      e.preventDefault();
+      e.stopPropagation();
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!isDraggingResizer) return;
+      const newWidth = window.innerWidth - e.clientX;
+      if (newWidth >= 260 && newWidth <= window.innerWidth * 0.8) {
+        sidebar.style.width = `${newWidth}px`;
+      }
+    });
+
+    window.addEventListener('mouseup', () => {
+      if (isDraggingResizer) {
+        isDraggingResizer = false;
+        resizer.classList.remove('active');
+        document.body.style.cursor = '';
+        document.body.style.userSelect = '';
+      }
+    });
+  }
+
+  // 2. 左下角棋盤模擬器 HUD 整體縮放
+  const hud = document.getElementById('simBoardHud');
+  const hudResizer = document.getElementById('simHudResizer');
+  if (hud && hudResizer) {
+    let isResizingHud = false;
+    let startX = 0;
+    let startWidth = 340;
+
+    hudResizer.addEventListener('mousedown', (e) => {
+      isResizingHud = true;
+      startX = e.clientX;
+      startWidth = hud.offsetWidth;
+      document.body.style.cursor = 'nesw-resize';
+      document.body.style.userSelect = 'none';
+      e.stopPropagation();
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!isResizingHud) return;
+      const deltaX = e.clientX - startX;
+      const newWidth = Math.min(800, Math.max(200, startWidth + deltaX));
+      hud.style.width = `${newWidth}px`;
+    });
+
+    window.addEventListener('mouseup', () => {
+      if (isResizingHud) {
+        isResizingHud = false;
+        document.body.style.cursor = '';
+        document.body.style.userSelect = '';
+      }
+    });
+
+    let hudScale = 1.0;
+    hud.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.08 : -0.08;
+      hudScale = Math.min(2.5, Math.max(0.6, hudScale + delta));
+      hud.style.transform = `scale(${hudScale})`;
+    }, { passive: false });
+
+    hud.addEventListener('dblclick', (e) => {
+      if (!e.target.closest('button')) {
+        hudScale = 1.0;
+        hud.style.transform = 'scale(1.0)';
+        hud.style.width = '340px';
+      }
+    });
+  }
+})();
+</script>
+
+<!-- ========================================================================= -->
+<!-- 模組 2: 節點顏色語言設定視窗 (Theme Modal)                              -->
+<!-- ========================================================================= -->
+<script>
+window.AppThemeUI = (() => {
+  const themeModal = document.getElementById('themeModal');
+  const btnOpenThemeModal = document.getElementById('btnOpenThemeModal');
+  const btnCloseThemeModal = document.getElementById('btnCloseThemeModal');
+  const ruleListContainer = document.getElementById('ruleListContainer');
+  const btnAddRule = document.getElementById('btnAddRule');
+  const btnResetTheme = document.getElementById('btnResetTheme');
+  const btnSaveTheme = document.getElementById('btnSaveTheme');
+
+  let activeRules = [];
+  let engineRef = null;
+  let onApplyCallback = null;
+
+  function renderRuleRows() {
+    ruleListContainer.innerHTML = '';
+    activeRules.forEach((rule, idx) => {
+      const row = document.createElement('div');
+      row.style.display = 'grid';
+      row.style.gridTemplateColumns = '30px 140px 1fr 45px 45px 30px';
+      row.style.gap = '8px';
+      row.style.alignItems = 'center';
+      row.style.background = '#1e1e1e';
+      row.style.padding = '6px 8px';
+      row.style.borderRadius = '4px';
+      row.style.border = '1px solid #333';
+
+      row.innerHTML = `
+        <input type="checkbox" ${rule.enabled ? 'checked' : ''} data-idx="${idx}" class="rule-enable">
+        <input type="text" value="${rule.name}" placeholder="規則名稱" data-idx="${idx}" class="rule-name" style="width: 100%;">
+        <input type="text" value="${rule.condition}" placeholder="例如: is_leaf || score > 2" data-idx="${idx}" class="rule-cond" style="width: 100%;">
+        <input type="color" value="${rule.fill}" title="底色" data-idx="${idx}" class="rule-fill" style="width: 100%; height: 26px; padding: 0; cursor: pointer;">
+        <input type="color" value="${rule.stroke}" title="邊框色" data-idx="${idx}" class="rule-stroke" style="width: 100%; height: 26px; padding: 0; cursor: pointer;">
+        <button data-idx="${idx}" class="rule-del" style="background: none; border: none; color: #e57373; font-size: 14px; cursor: pointer;">🗑</button>
+      `;
+      ruleListContainer.appendChild(row);
+    });
+
+    ruleListContainer.querySelectorAll('.rule-enable').forEach(el => el.onchange = (e) => activeRules[e.target.dataset.idx].enabled = e.target.checked);
+    ruleListContainer.querySelectorAll('.rule-name').forEach(el => el.oninput = (e) => activeRules[e.target.dataset.idx].name = e.target.value);
+    ruleListContainer.querySelectorAll('.rule-cond').forEach(el => el.oninput = (e) => activeRules[e.target.dataset.idx].condition = e.target.value);
+    ruleListContainer.querySelectorAll('.rule-fill').forEach(el => el.onchange = (e) => activeRules[e.target.dataset.idx].fill = e.target.value);
+    ruleListContainer.querySelectorAll('.rule-stroke').forEach(el => el.onchange = (e) => activeRules[e.target.dataset.idx].stroke = e.target.value);
+    ruleListContainer.querySelectorAll('.rule-del').forEach(el => el.onclick = (e) => { activeRules.splice(e.target.dataset.idx, 1); renderRuleRows(); });
+  }
+
+  return {
+    init(engine, onApply) {
+      engineRef = engine;
+      onApplyCallback = onApply;
+
+      btnOpenThemeModal.addEventListener('click', () => {
+        activeRules = JSON.parse(JSON.stringify(engineRef.rules));
+        renderRuleRows();
+        themeModal.style.display = 'flex';
+      });
+      btnCloseThemeModal.addEventListener('click', () => themeModal.style.display = 'none');
+      btnAddRule.addEventListener('click', () => {
+        activeRules.unshift({ id: 'rule_' + Date.now(), name: '自訂規則', enabled: true, condition: 'is_leaf', fill: '#4a148c', stroke: '#ba68c8', textColor: '#ffffff' });
+        renderRuleRows();
+      });
+      btnResetTheme.addEventListener('click', () => {
+        if (confirm('確定要恢復預設顏色規則嗎？')) {
+          activeRules = engineRef.resetDefaults();
+          renderRuleRows();
+          if (onApplyCallback) onApplyCallback();
+        }
+      });
+      btnSaveTheme.addEventListener('click', () => {
+        engineRef.saveRules(activeRules);
+        themeModal.style.display = 'none';
+        if (onApplyCallback) onApplyCallback();
+      });
+    }
+  };
+})();
+</script>
+
+<!-- ========================================================================= -->
+<!-- 模組 3: 純視圖渲染器與事件綁定 (連接 ViewerStore 單向資料流)              -->
+<!-- ========================================================================= -->
+<script>
+window.addEventListener('DOMContentLoaded', () => {
+  const store = new ViewerStore();
+  const colorThemeEngine = new ColorThemeEngine();
+  let interactiveBoard = null;
+
+  // 暴露至全域供 Console 除錯與自動測試呼叫
+  window.store = store;
+
+  // DOM 節點快取
+  const canvas = document.getElementById('treeCanvas');
+  const ctx = canvas.getContext('2d');
+  const fileInput = document.getElementById('fileInput');
+  const fileInfo = document.getElementById('fileInfo');
+  const visitIdInput = document.getElementById('visitIdInput');
+  const btnPrevDirect = document.getElementById('btnPrevDirect');
+  const btnPrevLca = document.getElementById('btnPrevLca');
+  const btnNextLca = document.getElementById('btnNextLca');
+  const btnNextDirect = document.getElementById('btnNextDirect');
+  const currentIdDisplay = document.getElementById('currentIdDisplay');
+  const resetViewBtn = document.getElementById('resetViewBtn');
+  const sidebar = document.getElementById('sidebar');
+  const sidebarContent = document.getElementById('sidebarContent');
+  const stackDepth = document.getElementById('stackDepth');
+  const stackStatusText = document.getElementById('stackStatusText');
+  const stackItems = document.getElementById('stackItems');
+  const simBoardHud = document.getElementById('simBoardHud');
+  const simBoardContainer = document.getElementById('simBoardContainer');
+  const simScoreA = document.getElementById('simScoreA');
+  const simScoreB = document.getElementById('simScoreB');
+  const simTurn = document.getElementById('simTurn');
+
+  // 攝影機視角狀態 (純視覺層狀態)
+  let panX = 0, panY = 80, zoom = 1.0;
+  let isDragging = false, startX = 0, startY = 0;
+
+  // 初始化檢查器與主題設定
+  const inspector = new EntryInspector(sidebarContent, {
+    onJump: (targetIndex) => store.jumpToEntryIndex(targetIndex)
+  });
+  window.AppThemeUI.init(colorThemeEngine, () => renderTreeCanvas());
+
+  /* ================= 1. 單向資料流訂閱渲染 (Render Projection) ================= */
+
+  store.subscribe((s, eventType, payload) => {
+    if (!s.parser) return;
+
+    // 檔案首次載入時重建 InteractiveBoard 實例
+    if (eventType === 'file_loaded') {
+      interactiveBoard = new InteractiveBoard(simBoardContainer, s.gameSim, {
+        spacing: 76,
+        padding: 36,
+        onMove: (edgeIdx) => s.playSimulatorMove(edgeIdx)
+      });
+      visitIdInput.disabled = false;
+      btnPrevDirect.disabled = false;
+      btnPrevLca.disabled = false;
+      btnNextLca.disabled = false;
+      btnNextDirect.disabled = false;
+    }
+
+    // 更新頂部狀態列與導航顯示
+    fileInfo.innerText = `${s.parser.header.h}x${s.parser.header.w} | 總資料: ${s.parser.totalEntries} 筆 | 活躍渲染節點: ${s.loadedNodes.length}`;
+    if (s.selectedNode) {
+      currentIdDisplay.innerText = `N:${s.selectedNode.index}`;
+      visitIdInput.value = s.currentVisitId;
+    }
+
+    // 更新左上角 Call Stack UI
+    renderCallStackUI(s);
+
+    // 更新左下角模擬器 HUD 與 SVG 棋盤
+    if (s.gameSim && interactiveBoard) {
+      simScoreA.innerText = s.gameSim.scoreA;
+      simScoreB.innerText = s.gameSim.scoreB;
+      simTurn.innerText = s.gameSim.currentPlayer === 0 ? 'A' : 'B';
+      simTurn.style.color = s.gameSim.currentPlayer === 0 ? '#f44336' : '#2196f3';
+      interactiveBoard.render(s.parser);
+    }
+
+    // 更新右側節點詳細資訊欄
+    if (s.selectedNode && s.selectedNode.entry) {
+      try {
+        inspector.inspect(s.selectedNode.entry);
+      } catch (err) {
+        console.warn('[Inspector Render Warning]', err);
+      }
+    }
+
+    // 若操作要求聚焦鏡頭，平移動畫中心至選中節點
+    if (payload && payload.focusCamera && s.selectedNode) {
+      if (eventType === 'file_loaded') {
+        panX = canvas.width / 2;
+        panY = 80;
+        zoom = 1.0;
+      } else {
+        panX = canvas.width / 2 - s.selectedNode.x * zoom;
+        panY = canvas.height / 2 - s.selectedNode.y * zoom;
+      }
+    }
+
+    // 重繪主樹狀圖
+    renderTreeCanvas();
+  });
+
+  function renderCallStackUI(s) {
+    const stack = s.stackManager ? s.stackManager.getStack() : [];
+    stackDepth.innerText = `Depth: ${stack.length}`;
+    stackItems.innerHTML = '';
+
+    stack.forEach((node, idx) => {
+      const item = document.createElement('div');
+      const isTop = (idx === stack.length - 1);
+      const isRoot = (idx === 0);
+
+      item.style.padding = '2px 6px';
+      item.style.borderRadius = '3px';
+      item.style.background = isTop ? 'rgba(78, 201, 176, 0.25)' : '#252526';
+      item.style.border = isTop ? '1px solid #4ec9b0' : '1px solid #333';
+      item.style.color = isTop ? '#4ec9b0' : '#ccc';
+      item.style.display = 'flex';
+      item.style.justifyContent = 'space-between';
+
+      const tag = isRoot ? '[ROOT]' : (isTop ? '[TOP]' : `[D:${idx}]`);
+      item.innerHTML = `<span>${tag} N:${node.index} (空邊:${node.emptyEdges})</span><small style="color:#888;">S:${node.entry.score}</small>`;
+      stackItems.appendChild(item);
+    });
+
+    if (s.stackManager && s.stackManager.isLcaMode()) {
+      const plan = s.stackManager.activePathPlan;
+      const remaining = plan.path.length - 1 - plan.stepIndex;
+      stackStatusText.style.display = 'block';
+      stackStatusText.innerText = `⚡ LCA 模式: 剩餘 ${remaining} 步抵達 #${plan.targetVid}`;
+    } else {
+      stackStatusText.style.display = 'none';
+    }
+  }
+
+  /* ================= 2. Canvas 渲染引擎 (無狀態投影) ================= */
+
+  function resizeCanvas() {
+    const container = document.getElementById('canvas-container');
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    if (canvas.width !== rect.width || canvas.height !== rect.height) {
+      canvas.width = rect.width;
+      canvas.height = rect.height;
+      renderTreeCanvas();
+    }
+  }
+
+  const canvasContainer = document.getElementById('canvas-container');
+  if (canvasContainer) {
+    new ResizeObserver(() => resizeCanvas()).observe(canvasContainer);
+  }
+
+  function renderTreeCanvas() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const callStack = store.stackManager ? store.stackManager.getStack() : [];
+    const stackIndexSet = new Set(callStack.map(n => n.index));
+    const selectedIndex = store.selectedNode ? store.selectedNode.index : null;
+
+    ctx.save();
+    ctx.translate(panX, panY);
+    ctx.scale(zoom, zoom);
+
+    // 中軸線
+    ctx.save();
+    ctx.strokeStyle = '#333';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([6, 6]);
+    ctx.beginPath();
+    ctx.moveTo(0, -100);
+    ctx.lineTo(0, 5000);
+    ctx.stroke();
+    ctx.restore();
+
+    // 層級輔助虛線
+    store.layerBounds.forEach(lb => {
+      ctx.save();
+      ctx.strokeStyle = '#222';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(-5000, lb.y);
+      ctx.lineTo(5000, lb.y);
+      ctx.stroke();
+      ctx.restore();
+    });
+
+    // 渲染節點連線
+    store.loadedNodes.forEach(node => {
+      node.parents.forEach(pNode => {
+        let isPathLink = false;
+        if (store.stackManager && store.stackManager.isLcaMode()) {
+          const path = store.stackManager.activePathPlan.path;
+          for (let i = 0; i < path.length - 1; i++) {
+            if ((path[i].index === pNode.index && path[i + 1].index === node.index) ||
+                (path[i].index === node.index && path[i + 1].index === pNode.index)) {
+              isPathLink = true;
+              break;
+            }
+          }
+        }
+
+        const isSelectedLink = (selectedIndex === node.index || selectedIndex === pNode.index);
+        const isInStackLink = stackIndexSet.has(node.index) && stackIndexSet.has(pNode.index);
+
+        if (isPathLink) {
+          ctx.strokeStyle = '#ff7043';
+          ctx.fillStyle = '#ff7043';
+          ctx.lineWidth = 2.8;
+          ctx.setLineDash([4, 4]);
+        } else if (isInStackLink) {
+          ctx.strokeStyle = '#ffd54f';
+          ctx.fillStyle = '#ffd54f';
+          ctx.lineWidth = 2.5;
+          ctx.setLineDash([]);
+        } else if (isSelectedLink) {
+          ctx.strokeStyle = '#4ec9b0';
+          ctx.fillStyle = '#4ec9b0';
+          ctx.lineWidth = 2.0;
+          ctx.setLineDash([]);
+        } else {
+          ctx.strokeStyle = 'rgba(70, 70, 70, 0.25)';
+          ctx.fillStyle = 'rgba(70, 70, 70, 0.25)';
+          ctx.lineWidth = 0.8;
+          ctx.setLineDash([]);
+        }
+
+        const fromX = pNode.x, fromY = pNode.y;
+        const toX = node.x, toY = node.y;
+        const nodeRadius = 22;
+        const angle = Math.atan2(toY - fromY, toX - fromX);
+
+        const startX = fromX + Math.cos(angle) * nodeRadius;
+        const startY = fromY + Math.sin(angle) * nodeRadius;
+        const endX = toX - Math.cos(angle) * (nodeRadius + 4);
+        const endY = toY - Math.sin(angle) * (nodeRadius + 4);
+
+        ctx.beginPath();
+        ctx.moveTo(startX, startY);
+        ctx.lineTo(endX, endY);
+        ctx.stroke();
+
+        const arrowLength = (isPathLink || isInStackLink || isSelectedLink) ? 9 : 6;
+        ctx.beginPath();
+        ctx.moveTo(endX, endY);
+        ctx.lineTo(endX - arrowLength * Math.cos(angle - Math.PI / 7), endY - arrowLength * Math.sin(angle - Math.PI / 7));
+        ctx.lineTo(endX - arrowLength * Math.cos(angle + Math.PI / 7), endY - arrowLength * Math.sin(angle + Math.PI / 7));
+        ctx.closePath();
+        ctx.fill();
+        ctx.setLineDash([]);
+      });
+    });
+
+    // 渲染節點本體
+    store.loadedNodes.forEach(node => {
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, 22, 0, Math.PI * 2);
+
+      const style = colorThemeEngine.resolveNodeStyle(node, callStack, store.selectedNode);
+      ctx.fillStyle = style.fill;
+
+      const isInStack = stackIndexSet.has(node.index);
+      const isSelected = (selectedIndex === node.index);
+
+      if (isSelected) {
+        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = '#ffeb3b';
+      } else if (isInStack) {
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = '#ffd54f';
+      } else {
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = style.stroke;
+      }
+
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = style.textColor;
+      ctx.font = 'bold 11px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`S:${node.entry.score}`, node.x, node.y - 4);
+
+      ctx.font = '10px monospace';
+      ctx.fillStyle = isInStack ? '#ffd54f' : '#bbb';
+      ctx.fillText(`N:${node.index}`, node.x, node.y + 8);
+    });
+    ctx.restore();
+
+    // 繪製層級標籤 HUD
+    if (store.layerBounds.length > 0) {
+      ctx.save();
+      store.layerBounds.forEach(lb => {
+        const screenY = lb.y * zoom + panY;
+        if (screenY > 20 && screenY < canvas.height - 20) {
+          ctx.fillStyle = 'rgba(37, 37, 38, 0.85)';
+          ctx.fillRect(10, screenY - 12, 140, 24);
+          ctx.strokeStyle = '#444';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(10, screenY - 12, 140, 24);
+
+          ctx.fillStyle = '#4ec9b0';
+          ctx.font = '11px monospace';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(`空邊: ${lb.emptyEdges} (${lb.count} 節點)`, 18, screenY);
+        }
+      });
+      ctx.restore();
+    }
+  }
+
+  /* ================= 3. 使用者互動事件分派 (Dispatch Actions) ================= */
+
+  fileInput.addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    fileInfo.innerText = `讀取中: ${file.name}...`;
+    try {
+      const buffer = await file.arrayBuffer();
+      resizeCanvas();
+      store.loadBuffer(buffer, inspector);
+    } catch (err) {
+      console.error('[TreeViewer Error]', err);
+      alert('解析失敗: ' + err.message);
+      fileInfo.innerText = '❌ 載入失敗';
+    }
+  });
+
+  // Visit ID 導航控制
+  btnNextDirect.addEventListener('click', () => {
+    if (!store.jumpToVisitId(store.currentVisitId + 1, false)) {
+      alert(`在檔案中找不到 Visit ID #${store.currentVisitId + 1} 的紀錄！`);
+    }
+  });
+
+  btnPrevDirect.addEventListener('click', () => {
+    if (store.currentVisitId <= 0) return;
+    if (!store.jumpToVisitId(store.currentVisitId - 1, false)) {
+      alert(`在檔案中找不到 Visit ID #${store.currentVisitId - 1} 的紀錄！`);
+    }
+  });
+
+  btnNextLca.addEventListener('click', () => {
+    if (!store.jumpToVisitId(store.currentVisitId + 1, true)) {
+      alert(`在檔案中找不到 Visit ID #${store.currentVisitId + 1} 的紀錄！`);
+    }
+  });
+
+  btnPrevLca.addEventListener('click', () => {
+    if (store.currentVisitId <= 0) return;
+    if (!store.jumpToVisitId(store.currentVisitId - 1, true)) {
+      alert(`在檔案中找不到 Visit ID #${store.currentVisitId - 1} 的紀錄！`);
+    }
+  });
+
+  visitIdInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      const val = parseInt(visitIdInput.value.trim().replace(/^#/, ''), 10);
+      if (!isNaN(val) && !store.jumpToVisitId(val, false)) {
+        alert(`在檔案中找不到 Visit ID #${val} 的紀錄！`);
+      }
+    }
+  });
+
+  // 模擬器按鈕控制
+  document.getElementById('simUndoBtn').addEventListener('click', () => store.undoSimulatorMove());
+  document.getElementById('simResetBtn').addEventListener('click', () => store.resetSimulator());
+  document.getElementById('chkShowSimBoard').addEventListener('change', (e) => {
+    simBoardHud.style.display = e.target.checked ? 'flex' : 'none';
+  });
+
+  // 側邊欄與視角控制
+  document.getElementById('toggleSidebar').addEventListener('click', () => {
+    sidebar.classList.toggle('collapsed');
+    resizeCanvas();
+  });
+  document.getElementById('closeSidebar').addEventListener('click', () => {
+    sidebar.classList.add('collapsed');
+    resizeCanvas();
+  });
+  resetViewBtn.addEventListener('click', () => {
+    panX = canvas.width / 2;
+    panY = 80;
+    zoom = 1.0;
+    renderTreeCanvas();
+  });
+
+  // Canvas 拖曳、縮放、單擊選取與雙擊展開
+  canvas.addEventListener('mousedown', (e) => { isDragging = true; startX = e.clientX; startY = e.clientY; });
+  window.addEventListener('mousemove', (e) => {
+    if (!isDragging) return;
+    panX += e.clientX - startX;
+    panY += e.clientY - startY;
+    startX = e.clientX;
+    startY = e.clientY;
+    renderTreeCanvas();
+  });
+  window.addEventListener('mouseup', () => { isDragging = false; });
+
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.1 : 0.9;
+    const rect = canvas.getBoundingClientRect();
+    const mouseX = e.clientX - rect.left;
+    const mouseY = e.clientY - rect.top;
+
+    panX = mouseX - (mouseX - panX) * factor;
+    panY = mouseY - (mouseY - panY) * factor;
+    zoom = Math.max(0.15, Math.min(4.0, zoom * factor));
+    renderTreeCanvas();
+  });
+
+  canvas.addEventListener('click', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const clickX = (e.clientX - rect.left - panX) / zoom;
+    const clickY = (e.clientY - rect.top - panY) / zoom;
+
+    const found = store.loadedNodes.find(node => Math.hypot(node.x - clickX, node.y - clickY) <= 22);
+    if (found) store.clickTreeNode(found);
+  });
+
+  canvas.addEventListener('dblclick', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const clickX = (e.clientX - rect.left - panX) / zoom;
+    const clickY = (e.clientY - rect.top - panY) / zoom;
+
+    const targetNode = store.loadedNodes.find(node => Math.hypot(node.x - clickX, node.y - clickY) <= 22);
+    if (targetNode) store.expandNodeChildren(targetNode);
+  });
+});
+</script>
+</body>
+</html>

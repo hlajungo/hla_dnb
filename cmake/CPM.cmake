@@ -21,4 +21,10 @@ file(DOWNLOAD
      ${CPM_DOWNLOAD_LOCATION} EXPECTED_HASH SHA256=${CPM_HASH_SUM}
 )
 
+get_property(_cpm_already_initialized GLOBAL PROPERTY CPM_INITIALIZED SET)
+if(NOT _cpm_already_initialized)
+  unset(CPM_DIRECTORY CACHE)
+  unset(CPM_FILE CACHE)
+endif()
+
 include(${CPM_DOWNLOAD_LOCATION})

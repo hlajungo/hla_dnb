@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>HLA DNB Relative Diff Viewer (Streaming Mode)</title>
+    <style>
+        :root {
+            --bg-color: #ffffff;
+            --text-color: #111111;
+            --panel-bg: #f5f5f5;
+            --svg-bg: #e0e0e0;
+            --edge-normal: #aaaaaa;
+            --edge-hover: #ff9800;
+            --edge-best: #b8860b;
+            --dot-color: #666666;
+            --text-normal: #333333;
+            --text-best: #000000;
+            --border-color: #cccccc;
+            --box-p0: rgba(244, 67, 54, 0.3);
+            --box-p1: rgba(33, 150, 243, 0.3);
+        }
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --bg-color: #1e1e1e;
+                --text-color: #ffffff;
+                --panel-bg: #333333;
+                --svg-bg: #2d2d2d;
+                --edge-normal: #555555;
+                --edge-hover: #ff9800;
+                --edge-best: #b8860b;
+                --dot-color: #aaaaaa;
+                --text-normal: #dddddd;
+                --text-best: #ffffff;
+                --border-color: #444444;
+                --box-p0: rgba(244, 67, 54, 0.4);
+                --box-p1: rgba(33, 150, 243, 0.4);
+            }
+        }
+
+        body { font-family: monospace; background: var(--bg-color); color: var(--text-color); padding: 20px; margin: 0; }
+        .controls { margin-bottom: 20px; padding: 15px; background: var(--panel-bg); border-radius: 8px; border: 1px solid var(--border-color); }
+        .layout-container { display: flex; gap: 40px; align-items: flex-start; }
+        svg { background: var(--svg-bg); border-radius: 8px; box-shadow: 0 4px 10px rgba(0,0,0,0.2); }
+        .dot { fill: var(--dot-color); }
+        
+        .edge { stroke: var(--edge-normal); stroke-width: 10; stroke-linecap: round; cursor: pointer; transition: 0.2s; }
+        .edge:hover { stroke: var(--edge-hover); }
+        .edge.played-0 { stroke: #f44336; pointer-events: none; }
+        .edge.played-1 { stroke: #2196f3; pointer-events: none; }
+        
+        .edge.best-move { stroke: var(--edge-best); stroke-width: 14; filter: drop-shadow(0 0 3px var(--edge-best)); z-index: 10;}
+        
+        .score-text { font-size: 16px; font-weight: bold; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+        .text-normal { fill: var(--text-normal); }
+        .text-best { fill: var(--text-best); font-size: 18px; }
+        
+        .scoreboard { display: none; background: var(--panel-bg); padding: 20px; border-radius: 8px; width: 350px; border: 1px solid var(--border-color); }
+        .player-0 { color: #f44336; font-weight: bold; }
+        .player-1 { color: #2196f3; font-weight: bold; }
+        .best-eval { color: var(--edge-best); font-size: 18px; margin-top: 15px; font-weight: bold; }
+        
+        button { padding: 10px 20px; margin-left: 10px; cursor: pointer; background: #4caf50; color: white; border: none; border-radius: 4px; font-weight: bold; font-size: 14px;}
+        button:disabled { background: #555; cursor: not-allowed; color: #888; }
+        .loading-mask { cursor: wait; pointer-events: none; opacity: 0.7; }
+    </style>
+</head>
+<body>
+
+<div class="controls">
+    <label>Load Trace File (.out): <input type="file" id="fileInput" accept=".out,.bin"></label>
+    <button id="undoBtn" disabled>Undo Last Move</button>
+    <span id="status" style="margin-left: 20px; font-weight: bold;">Waiting for trace file...</span>
+</div>
+
+<div class="layout-container">
+    <div id="boardContainer"></div>
+    
+    <div class="scoreboard" id="scoreboard">
+        <h2>Match Status</h2>
+        <hr style="border-color: var(--border-color);">
+        <h3 class="player-0">Player A (Red): <span id="uiScoreA">0</span></h3>
+        <h3 class="player-1">Player B (Blue): <span id="uiScoreB">0</span></h3>
+        <h3 style="margin-top: 25px;">Current Turn: <span id="uiTurn" class="player-0">Player A</span></h3>
+        <hr style="border-color: var(--border-color);">
+        <div class="best-eval" id="uiEval">Board Evaluation: N/A</div>
+    </div>
+</div>
+
+<script>
+let currentFile = null; // 維持對檔案的參照，不載入 RAM
+let H = 0, W = 0, numHEdges = 0, totalEdges = 0, totalBoxes = 0;
+let edgeSize = 8, scoreSize = 1;
+let transforms = [];
+
+let currentState = 0n;
+let scoreA = 0;
+let scoreB = 0;
+let currentPlayer = 0; 
+let edgeOwners = [];
+let boxOwners = [];
+let stateHistory = [];
+
+const fileInput = document.getElementById('fileInput');
+const undoBtn = document.getElementById('undoBtn');
+const status = document.getElementById('status');
+const container = document.getElementById('boardContainer');
+const scoreboard = document.getElementById('scoreboard');
+const uiScoreA = document.getElementById('uiScoreA');
+const uiScoreB = document.getElementById('uiScoreB');
+const uiTurn = document.getElementById('uiTurn');
+const uiEval = document.getElementById('uiEval');
+
+undoBtn.addEventListener('click', async () => {
+    if (stateHistory.length > 0) {
+        let prev = stateHistory.pop();
+        currentState = prev.currentState;
+        scoreA = prev.scoreA;
+        scoreB = prev.scoreB;
+        currentPlayer = prev.currentPlayer;
+        edgeOwners = [...prev.edgeOwners];
+        boxOwners = [...prev.boxOwners];
+        if (stateHistory.length === 0) undoBtn.disabled = true;
+        await renderBoard();
+    }
+});
+
+function generateTransforms(h, w) {
+    let t = [];
+    let tot = (h + 1) * w + h * (w + 1);
+    const getRC = (i) => {
+        let isH = i < (h + 1) * w;
+        let r = isH ? Math.floor(i / w) : Math.floor((i - (h + 1) * w) / (w + 1));
+        let c = isH ? i % w : (i - (h + 1) * w) % (w + 1);
+        return {isH, r, c};
+    };
+    const getIdx = (isH, r, c) => isH ? (r * w + c) : ((h + 1) * w + r * (w + 1) + c);
+
+    let id = Array.from({length: tot}, (_, i) => i);
+    t.push(id);
+    let hFlip = id.map(i => {
+        let {isH, r, c} = getRC(i);
+        return isH ? getIdx(true, r, w - 1 - c) : getIdx(false, r, w - c);
+    });
+    t.push(hFlip);
+    let vFlip = id.map(i => {
+        let {isH, r, c} = getRC(i);
+        return isH ? getIdx(true, h - r, c) : getIdx(false, h - 1 - r, c);
+    });
+    t.push(vFlip);
+    t.push(id.map(i => hFlip[vFlip[i]]));
+
+    if (h === w) {
+        let diag = id.map(i => {
+            let {isH, r, c} = getRC(i);
+            return getIdx(!isH, c, r);
+        });
+        t.push(diag);
+        t.push(id.map(i => hFlip[vFlip[diag[i]]]));
+        t.push(id.map(i => hFlip[diag[i]]));
+        t.push(id.map(i => vFlip[diag[i]]));
+    }
+    return t;
+}
+
+function getCanonicalState(state) {
+    let minState = -1n;
+    const cornerPairs = [
+        [0n, BigInt(numHEdges)], 
+        [BigInt(W - 1), BigInt(numHEdges + W)], 
+        [BigInt(H * W), BigInt(numHEdges + (H - 1) * (W + 1))], 
+        [BigInt(H * W + W - 1), BigInt(numHEdges + (H - 1) * (W + 1) + W)] 
+    ];
+
+    for (let i = 0; i < transforms.length; i++) {
+        let transformed = 0n;
+        for (let bit = 0; bit < totalEdges; bit++) {
+            if ((state & (1n << BigInt(bit))) !== 0n) {
+                transformed |= (1n << BigInt(transforms[i][bit]));
+            }
+        }
+        for (let p of cornerPairs) {
+            let bitA = (transformed >> p[0]) & 1n;
+            let bitB = (transformed >> p[1]) & 1n;
+            if (bitA === 0n && bitB === 1n) {
+                transformed ^= (1n << p[0]) | (1n << p[1]);
+            }
+        }
+        if (minState === -1n || transformed < minState) {
+            minState = transformed;
+        }
+    }
+    return minState;
+}
+
+fileInput.addEventListener('change', async (e) => {
+    currentFile = e.target.files[0];
+    if (!currentFile) return;
+    status.innerText = "Initializing file...";
+    
+    // 只讀取檔頭 4 bytes，不將剩餘資料放入 RAM
+    const headerBuffer = await currentFile.slice(0, 4).arrayBuffer();
+    const view = new DataView(headerBuffer);
+    
+    H = view.getUint8(0);
+    W = view.getUint8(1);
+    edgeSize = view.getUint8(2);
+    scoreSize = view.getUint8(3);
+    numHEdges = (H + 1) * W;
+    totalEdges = numHEdges + H * (W + 1);
+    totalBoxes = H * W;
+    transforms = generateTransforms(H, W);
+    
+    stateHistory = [];
+    currentState = 0n;
+    scoreA = 0; scoreB = 0; currentPlayer = 0;
+    edgeOwners = new Array(totalEdges).fill(-1);
+    boxOwners = new Array(totalBoxes).fill(-1);
+    undoBtn.disabled = true;
+
+    scoreboard.style.display = 'block';
+    await renderBoard();
+});
+
+// 檔案實時尋找特定局面
+async function fetchTargetStates(targetStates) {
+    if (targetStates.size === 0) return;
+    status.innerText = `Scanning disk for ${targetStates.size} candidate states...`;
+    
+    const entrySize = edgeSize + scoreSize * 2;
+    const CHUNK_SIZE_ENTRIES = Math.floor((1024 * 1024 * 4) / entrySize); // 4MB 區塊大小
+    const CHUNK_BYTES = CHUNK_SIZE_ENTRIES * entrySize;
+    let offset = 4; // 略過檔頭
+    const totalBytes = currentFile.size;
+
+    while (offset < totalBytes) {
+        let end = Math.min(offset + CHUNK_BYTES, totalBytes);
+        let chunkLen = end - offset;
+        let entriesInChunk = Math.floor(chunkLen / entrySize);
+        end = offset + entriesInChunk * entrySize; // 確保不會切到一半的 entry
+
+        let chunk = await currentFile.slice(offset, end).arrayBuffer();
+        let view = new DataView(chunk);
+
+        for (let i = 0; i < entriesInChunk; i++) {
+            let entryOff = i * entrySize;
+            let edgesLow = view.getBigUint64(entryOff, true);
+            let edgesHigh = edgeSize === 16 ? view.getBigUint64(entryOff + 8, true) : 0n;
+            let boardState = edgesLow | (edgesHigh << 64n);
+
+            let existing = targetStates.get(boardState);
+            if (existing) {
+                let newAlpha = view.getInt8(entryOff + edgeSize);
+                let newBeta = view.getInt8(entryOff + edgeSize + scoreSize);
+                if (!existing.found) {
+                    existing.alpha = newAlpha;
+                    existing.beta = newBeta;
+                    existing.found = true;
+                } else {
+                    existing.alpha = Math.max(existing.alpha, newAlpha);
+                    existing.beta = Math.min(existing.beta, newBeta);
+                }
+            }
+        }
+        offset = end;
+    }
+    status.innerText = `Ready`;
+}
+
+async function handleEdgeClick(edgeIndex) {
+    stateHistory.push({
+        currentState, scoreA, scoreB, currentPlayer,
+        edgeOwners: [...edgeOwners], boxOwners: [...boxOwners]
+    });
+    undoBtn.disabled = false;
+    
+    edgeOwners[edgeIndex] = currentPlayer;
+    let nextState = currentState | (1n << BigInt(edgeIndex));
+    
+    let gain = 0;
+    let isH = edgeIndex < numHEdges;
+    let r = isH ? Math.floor(edgeIndex / W) : Math.floor((edgeIndex - numHEdges) / (W + 1));
+    let c = isH ? edgeIndex % W : (edgeIndex - numHEdges) % (W + 1);
+
+    const checkAndClaimBox = (br, bc) => {
+        if (br < 0 || br >= H || bc < 0 || bc >= W) return;
+        let bIdx = br * W + bc;
+        if (boxOwners[bIdx] !== -1) return; 
+        
+        let top = br * W + bc, bottom = (br + 1) * W + bc;
+        let left = numHEdges + br * (W + 1) + bc, right = numHEdges + br * (W + 1) + bc + 1;
+        const has = (idx) => (nextState & (1n << BigInt(idx))) !== 0n;
+        
+        if (has(top) && has(bottom) && has(left) && has(right)) {
+            boxOwners[bIdx] = currentPlayer;
+            gain++;
+        }
+    };
+
+    if (isH) { checkAndClaimBox(r - 1, c); checkAndClaimBox(r, c); } 
+    else { checkAndClaimBox(r, c - 1); checkAndClaimBox(r, c); }
+
+    if (gain > 0) {
+        if (currentPlayer === 0) scoreA += gain;
+        else scoreB += gain;
+    } else {
+        currentPlayer = 1 - currentPlayer;
+    }
+    
+    currentState = nextState;
+    await renderBoard();
+}
+
+async function renderBoard() {
+    container.classList.add("loading-mask"); // 讀取期間阻擋點擊
+    
+    uiScoreA.innerText = scoreA;
+    uiScoreB.innerText = scoreB;
+    uiTurn.innerText = currentPlayer === 0 ? "Player A" : "Player B";
+    uiTurn.className = currentPlayer === 0 ? "player-0" : "player-1";
+
+    const spacing = 120; 
+    const padding = 60;
+    const svgW = W * spacing + padding * 2;
+    const svgH = H * spacing + padding * 2;
+    
+    // 第一階段：計算所有合法的子節點目標局面
+    let targetStatesMap = new Map();
+    for (let i = 0; i < totalEdges; i++) {
+        let played = (currentState & (1n << BigInt(i))) !== 0n;
+        if (!played) {
+            let nextState = currentState | (1n << BigInt(i));
+            let isTerminal = nextState === (1n << BigInt(totalEdges)) - 1n;
+            if (!isTerminal) {
+                let canonicalNext = getCanonicalState(nextState);
+                if (!targetStatesMap.has(canonicalNext)) {
+                    targetStatesMap.set(canonicalNext, { alpha: -999, beta: 999, found: false });
+                }
+            }
+        }
+    }
+
+    // 進行單次磁碟串流掃描提取資料
+    await fetchTargetStates(targetStatesMap);
+
+    let edgeRenderData = [];
+    let bestMinDiff = -999;
+    let maxMaxAtBestMin = -999;
+    
+    for (let i = 0; i < totalEdges; i++) {
+        let played = (currentState & (1n << BigInt(i))) !== 0n;
+        if (played) {
+            edgeRenderData.push({ played: true, idx: i, owner: edgeOwners[i] });
+            continue;
+        }
+
+        let nextState = currentState | (1n << BigInt(i));
+        let canonicalNext = getCanonicalState(nextState);
+        let isTerminal = nextState === (1n << BigInt(totalEdges)) - 1n;
+        
+        let childDataObj = targetStatesMap.get(canonicalNext);
+        let childData = isTerminal ? { alpha: 0, beta: 0 } : (childDataObj && childDataObj.found ? childDataObj : null);
+        
+        let diffMin = -999, diffMax = 999;
+        let hasData = !!childData;
+
+        if (hasData) {
+            let gain = 0;
+            let isH = i < numHEdges;
+            let r = isH ? Math.floor(i / W) : Math.floor((i - numHEdges) / (W + 1));
+            let c = isH ? i % W : (i - numHEdges) % (W + 1);
+
+            const testBox = (br, bc) => {
+                if (br < 0 || br >= H || bc < 0 || bc >= W) return 0;
+                let top = br * W + bc, bottom = (br + 1) * W + bc;
+                let left = numHEdges + br * (W + 1) + bc, right = numHEdges + br * (W + 1) + bc + 1;
+                const has = (idx) => (nextState & (1n << BigInt(idx))) !== 0n;
+                return (has(top) && has(bottom) && has(left) && has(right)) ? 1 : 0;
+            };
+            if (isH) { gain += testBox(r - 1, c) + testBox(r, c); } 
+            else { gain += testBox(r, c - 1) + testBox(r, c); }
+
+            let nextP0 = scoreA + (currentPlayer === 0 ? gain : 0);
+            let nextP1 = scoreB + (currentPlayer === 1 ? gain : 0);
+            let nextPlayer = gain > 0 ? currentPlayer : (1 - currentPlayer);
+
+            if (nextPlayer === currentPlayer) {
+                let myNext = currentPlayer === 0 ? nextP0 : nextP1;
+                let oppNext = currentPlayer === 0 ? nextP1 : nextP0;
+                diffMin = (myNext - oppNext) + childData.alpha;
+                diffMax = (myNext - oppNext) + childData.beta;
+            } else {
+                let myNext = currentPlayer === 0 ? nextP0 : nextP1;
+                let oppNext = currentPlayer === 0 ? nextP1 : nextP0;
+                diffMin = (myNext - oppNext) - childData.beta;
+                diffMax = (myNext - oppNext) - childData.alpha;
+            }
+            
+            if (diffMin > bestMinDiff) {
+                bestMinDiff = diffMin;
+                maxMaxAtBestMin = diffMax;
+            } else if (diffMin === bestMinDiff) {
+                if (diffMax > maxMaxAtBestMin) {
+                    maxMaxAtBestMin = diffMax;
+                }
+            }
+        }
+        edgeRenderData.push({ played: false, idx: i, diffMin, diffMax, hasData });
+    }
+
+    let svg = `<svg width="${svgW}" height="${svgH}">`;
+    
+    for (let br = 0; br < H; br++) {
+        for (let bc = 0; bc < W; bc++) {
+            let owner = boxOwners[br * W + bc];
+            if (owner !== -1) {
+                let fill = owner === 0 ? "var(--box-p0)" : "var(--box-p1)";
+                svg += `<rect x="${padding + bc * spacing}" y="${padding + br * spacing}" width="${spacing}" height="${spacing}" fill="${fill}" />`;
+            }
+        }
+    }
+
+    for (let data of edgeRenderData) {
+        let i = data.idx;
+        let isH = i < numHEdges;
+        let r = isH ? Math.floor(i / W) : Math.floor((i - numHEdges) / (W + 1));
+        let c = isH ? i % W : (i - numHEdges) % (W + 1);
+        
+        let x1 = padding + c * spacing;
+        let y1 = padding + r * spacing;
+        let x2 = isH ? x1 + spacing : x1;
+        let y2 = isH ? y1 : y1 + spacing;
+        let tx = (x1 + x2) / 2;
+        let ty = (y1 + y2) / 2;
+
+        if (data.played) {
+            svg += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" class="edge played-${data.owner}" />`;
+        } else {
+            let isBest = data.hasData && 
+                         data.diffMin === bestMinDiff && 
+                         (maxMaxAtBestMin > bestMinDiff ? data.diffMax > bestMinDiff : true);
+            let edgeClass = isBest ? "edge best-move" : "edge";
+            let textClass = isBest ? "score-text text-best" : "score-text text-normal";
+            
+            let scoreStr = "?";
+            if (data.hasData) {
+                let sMin = data.diffMin <= -120 ? "?" : data.diffMin;
+                let sMax = data.diffMax >= 120 ? "?" : data.diffMax;
+                if (sMin === "?" && sMax === "?") scoreStr = "?";
+                else if (sMin === sMax) scoreStr = `${sMin}`;
+                else scoreStr = `[${sMin}, ${sMax}]`;
+            }
+            
+            svg += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" class="${edgeClass}" onclick="handleEdgeClick(${i})" />`;
+            let textOffset = isH ? -15 : 15;
+            let textY = isH ? ty + textOffset : ty;
+            let textX = isH ? tx : tx + textOffset;
+            svg += `<text x="${textX}" y="${textY}" class="${textClass}">${scoreStr}</text>`;
+        }
+    }
+
+    for (let r = 0; r <= H; r++) {
+        for (let c = 0; c <= W; c++) {
+            svg += `<circle cx="${padding + c * spacing}" cy="${padding + r * spacing}" r="7" class="dot" />`;
+        }
+    }
+    svg += `</svg>`;
+    container.innerHTML = svg;
+    container.classList.remove("loading-mask");
+
+    let isTerminal = currentState === (1n << BigInt(totalEdges)) - 1n;
+    if (isTerminal) {
+        let currentDiff = currentPlayer === 0 ? (scoreA - scoreB) : (scoreB - scoreA);
+        uiEval.innerText = `Game Over! Final Diff: ${currentDiff}`;
+    } else if (bestMinDiff <= -120) {
+        uiEval.innerText = "Board Evaluation: Unknown";
+    } else {
+        uiEval.innerText = `Guaranteed Final Diff: ${bestMinDiff}`;
+    }
+}
+</script>
+</body>
+</html>

@@ -11,79 +11,77 @@
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QVBoxLayout>
 #include <QtWidgets/QWidget>
+#include <State_io.hpp>
 #include <fstream>
-/*
- */
-class GenerateWidget: public QWidget {
+class Generate_widget: public QWidget {
   Q_OBJECT
 public:
-  GenerateWidget(QWidget* parent= nullptr): QWidget(parent) {
+  Generate_widget(QWidget* parent= nullptr): QWidget(parent) {
     /* Logic */
-    m_controller= new GameController(this);
+    m_controller= new Game_controller(this);
     m_controller->set_human_player(0);
     m_controller->set_human_player(1);
-    /* gameArea*/
-    m_board= new BoardWidget(this);
+    /* game_area */
+    m_board= new Board_widget(this);
     m_board->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-    auto* gameAreaLayout= new QHBoxLayout();
-    gameAreaLayout->addWidget(m_board, 3); // 參數 3 是權重 (Stretch Factor)
+    auto* game_area_layout= new QHBoxLayout();
+    game_area_layout->addWidget(m_board, 3); // 參數 3 是權重 (Stretch Factor)
     /* UI */
-    /* topBar*/
-    auto* exitBtn= new QPushButton("Exit");
-    exitBtn->setCursor(Qt::PointingHandCursor);
-    exitBtn->setMaximumWidth(150);
-    connect(exitBtn, &QPushButton::clicked, this, &GenerateWidget::exitSignal);
-    //
-    auto* saveBtn= new QPushButton("Save");
-    saveBtn->setMaximumWidth(150);
-    connect(saveBtn, &QPushButton::clicked, this, &GenerateWidget::onSave);
+    /* top_bar */
+    auto* exit_btn= new QPushButton("Exit");
+    exit_btn->setCursor(Qt::PointingHandCursor);
+    exit_btn->setMaximumWidth(150);
+    connect(exit_btn, &QPushButton::clicked, this, &Generate_widget::exit_signal);
+    auto* save_btn= new QPushButton("Save");
+    save_btn->setMaximumWidth(150);
+    connect(save_btn, &QPushButton::clicked, this, &Generate_widget::on_save);
     // TODO: Make a reset button
-    //auto* resetBtn= new QPushButton("Reset");
-    //resetBtn->setMaximumWidth(150);
-    //connect(resetBtn, &QPushButton::clicked, m_board, &BoardWidget::resetBoard);
-    //
-    auto* undoBtn= new QPushButton("Undo");
-    undoBtn->setMaximumWidth(150);
-    connect(undoBtn, &QPushButton::clicked, m_controller, &GameController::undoMove);
-    connect(m_controller, &GameController::moveUndoed, m_board, &BoardWidget::undoState);
+    //auto* reset_btn = new QPushButton("Reset");
+    //reset_btn->setMaximumWidth(150);
+    //connect(reset_btn, &QPushButton::clicked, m_board, &Board_widget::reset_board);
+    auto* undo_btn= new QPushButton("Undo");
+    undo_btn->setMaximumWidth(150);
+    connect(undo_btn, &QPushButton::clicked, m_controller, &Game_controller::undo_move);
+    connect(
+        m_controller, &Game_controller::move_undoed, m_board, &Board_widget::undo_state);
     // Ctrl+Z
-    auto* undoShortcut= new QShortcut(QKeySequence::Undo, this);
-    connect(undoShortcut, &QShortcut::activated, m_controller, &GameController::undoMove);
-    //
-    auto* topBar= new QHBoxLayout();
-    topBar->addWidget(exitBtn);
-    topBar->addWidget(saveBtn);
-    //topBar->addWidget(resetBtn);
-    topBar->addWidget(undoBtn);
-    topBar->addStretch();
-    /* mainLayout */
-    auto* mainLayout= new QVBoxLayout(this);
-    mainLayout->addLayout(topBar);
-    mainLayout->addLayout(gameAreaLayout);
-    /* Singal */
-    connect(m_controller, &GameController::boardStateChanged, m_board,
-        &BoardWidget::updateGameState);
-    connect(m_board, &BoardWidget::edgeClicked, m_controller,
-        &GameController::onUserEdgeClicked);
+    auto* undo_shortcut= new QShortcut(QKeySequence::Undo, this);
+    connect(
+        undo_shortcut, &QShortcut::activated, m_controller, &Game_controller::undo_move);
+    auto* top_bar= new QHBoxLayout();
+    top_bar->addWidget(exit_btn);
+    top_bar->addWidget(save_btn);
+    //top_bar->addWidget(reset_btn);
+    top_bar->addWidget(undo_btn);
+    top_bar->addStretch();
+    /* main_layout */
+    auto* main_layout= new QVBoxLayout(this);
+    main_layout->addLayout(top_bar);
+    main_layout->addLayout(game_area_layout);
+    /* Signal */
+    connect(m_controller, &Game_controller::board_state_changed, m_board,
+        &Board_widget::update_game_state);
+    connect(m_board, &Board_widget::edge_clicked, m_controller,
+        &Game_controller::on_user_edge_clicked);
   }
 private slots:
   // 開啟文件瀏覽器，把當前局面變成 json 並儲存到瀏覽器的指定文件
-  void onSave() {
+  void on_save() {
     // 1. 開啟檔案對話框，過濾 .json 檔案
-    QString fileName= QFileDialog::getSaveFileName(this,
+    QString file_name= QFileDialog::getSaveFileName(this,
         tr("Save Board State"), // 標題
         "",                     // 預設路徑 (空字串代表當前目錄)
         tr("JSON Files (*.json);;All Files (*)") // 過濾器
     );
-    // 如果使用者按取消，fileName 會是空的
-    if(fileName.isEmpty()) return;
+    // 如果使用者按取消，file_name 會是空的
+    if(file_name.isEmpty()) return;
     // 2. 確保副檔名
-    if(!fileName.endsWith(".json", Qt::CaseInsensitive)) { fileName+= ".json"; }
+    if(!file_name.endsWith(".json", Qt::CaseInsensitive)) { file_name+= ".json"; }
     // 3. 序列化當前遊戲狀態
     json j;
-    Game_logic::to_json(m_controller->game, j);
+    State_io::save_state(m_controller->game, j);
     // 4. 寫入檔案
-    std::ofstream file(fileName.toStdString());
+    std::ofstream file(file_name.toStdString());
     if(file.is_open()) {
       file << j.dump(4); // dump(4) 用於美化縮排
       file.close();
@@ -93,9 +91,9 @@ private slots:
     }
   }
 signals:
-  void exitSignal();
+  void exit_signal();
 private:
-  PlayerConfig cfg;
-  BoardWidget* m_board;
-  GameController* m_controller;
+  Player_config cfg;
+  Board_widget* m_board;
+  Game_controller* m_controller;
 };

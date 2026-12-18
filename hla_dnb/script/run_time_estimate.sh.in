@@ -1,0 +1,59 @@
+#!/bin/bash
+#set -e
+
+#USER_PWD="$PWD"
+#PROJECT_ROOT="@CMAKE_SOURCE_DIR@"
+
+#if [ "$#" -lt 4 ]; then
+    #echo "Usage: $0 <AI_CLASS> <H_SIZE> <W_SIZE> <TT_SIZE_CAPACITY> [TIMEOUT_MINUTES]"
+    #echo "Example: $0 Negamax_tt_sd2 3 3 16777216 1.0"
+    #exit 1
+#fi
+
+#AI_CLASS=$1
+#H_SIZE=$2
+#W_SIZE=$3
+#TT_SIZE=$4
+#TIMEOUT=${5:-1.0}
+
+#ISOLATED_BUILD_DIR="${PROJECT_ROOT}/build_eval_$$"
+#SHARED_CPM_CACHE="${PROJECT_ROOT}/.cpm_cache"
+
+## ==========================================
+## 自動垃圾清理機制 (Trap)
+## ==========================================
+#cleanup() {
+    #if [ -d "${ISOLATED_BUILD_DIR}" ]; then
+        #echo "[CLEANUP] Wiping isolated build directory: ${ISOLATED_BUILD_DIR}"
+        #rm -rf "${ISOLATED_BUILD_DIR}"
+    #fi
+#}
+## 捕捉腳本結束 (EXIT)、Ctrl+C (INT)、系統終止 (TERM) 與 錯誤 (ERR)
+#trap cleanup EXIT INT TERM ERR
+## ==========================================
+
+#mkdir -p "${SHARED_CPM_CACHE}"
+
+#OUT_FILE="${USER_PWD}/time_estimate.txt"
+
+#echo "[EXEC] Switching to project root: ${PROJECT_ROOT}"
+#cd "$PROJECT_ROOT"
+
+#echo "[EXEC] Configuring Isolated CMake in: ${ISOLATED_BUILD_DIR}"
+#cmake -S . -B "${ISOLATED_BUILD_DIR}" -G Ninja \
+    #-DHLA_DNB_BOARD_H=${H_SIZE} \
+    #-DHLA_DNB_BOARD_W=${W_SIZE} \
+    #-DHLA_DNB_AI_CLASS=${AI_CLASS} \
+    #-DHLA_DNB_TT_SIZE=${TT_SIZE} \
+    #-DCPM_SOURCE_CACHE="${SHARED_CPM_CACHE}" > /dev/null
+
+#echo "[EXEC] Building Target..."
+#cmake --build "${ISOLATED_BUILD_DIR}" --target position_time_estimate
+
+#echo "[EXEC] Running Estimator..."
+#"${ISOLATED_BUILD_DIR}/bin/position_time_estimate" -o "${OUT_FILE}" -b ${TIMEOUT}
+
+#echo "=================================================="
+#echo "[SUCCESS] Data safely written to: ${OUT_FILE}"
+#echo "=================================================="
+## 注意：最後不需再手動 rm -rf，因為結束時必定觸發 trap 執行 cleanup

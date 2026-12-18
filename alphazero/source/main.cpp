@@ -1,5 +1,5 @@
-#include <game.hpp>
-int main() {
-  Game_state st;
-  Game_logic::print_board(st);
-}
+#include <bits/stdc++.h>
+using namespace std;
+#define ll long long
+#define EL endl
+int main() {}

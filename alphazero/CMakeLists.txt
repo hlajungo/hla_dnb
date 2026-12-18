@@ -1,131 +1,106 @@
-cmake_minimum_required (VERSION 3.28.3)
-project (
-  alphazero
-  VERSION 1.0.0
-  LANGUAGES CXX
+# 下載並配置 ONNX Runtime (Linux x64 預編譯版本)
+include(FetchContent)
+FetchContent_Declare(
+  onnxruntime
+  URL https://github.com/microsoft/onnxruntime/releases/download/v1.19.2/onnxruntime-linux-x64-gpu-1.19.2.tgz
+)
+FetchContent_MakeAvailable(onnxruntime)
+
+# ==========================================
+# AlphaZero MCTS 模組
+# ==========================================
+
+# 建立 Interface 庫 (因 Mcts_az 主要是標頭檔實作)
+add_library (alphazero_lib INTERFACE)
+
+# 設定標頭檔路徑
+target_include_directories (alphazero_lib
+  INTERFACE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 
-if (PROJECT_SOURCE_DIR STREQUAL PROJECT_BINARY_DIR )
-  message ( FATAL_ERROR
-    "In-source builds not allowed. Please make a new directory (called a build directory) and run CMake from there."
-  )
-endif ()
+target_include_directories(alphazero_lib INTERFACE ${onnxruntime_SOURCE_DIR}/include)
+# 連結全域依賴與核心邏輯
+target_link_libraries (alphazero_lib
+  INTERFACE
+    nlohmann_json::nlohmann_json
+    dots_and_boxes_lib
+)
+target_link_libraries(alphazero_lib INTERFACE ${onnxruntime_SOURCE_DIR}/lib/libonnxruntime.so)
 
-include (../cmake/CPM.cmake)
+# ==========================================
+# 主程式：AlphaZero 產生數據或對弈的進入點
+# ==========================================
+add_executable (alphazero_main source/main.cpp)
 
+# 加入編譯與連結優化參數 (MCTS 模擬速度極度依賴這些硬體級別的優化)
+target_compile_options (alphazero_main PRIVATE -O3 -march=native -flto)
+target_link_options (alphazero_main PRIVATE -O3 -march=native -flto)
 
-# qt6 : uic change "*.ui" to "ui_*.h"
+# 連結剛剛定義好的 Interface 庫
+target_link_libraries (alphazero_main PUBLIC alphazero_lib)
 
-set (CMAKE_AUTOUIC ON)
+# ==========================================
+# 整合的單元測試 (Unit Tests)
+# ==========================================
 
-# qt6 : qt moc system dealing Q_OBJECT class
-
-set (CMAKE_AUTOMOC ON)
-
-# qt6 : resource compiler "*.qrc". package resource into binary
-
-set (CMAKE_AUTORCC ON)
-
-set (CMAKE_CXX_STANDARD 20)
-set (CMAKE_CXX_STANDARD_REQUIRED ON)
-set (CMAKE_EXPORT_COMPILE_COMMANDS ON)
-
-# For c++ module
-
-# set (CMAKE_CXX_SCAN_FOR_MODULES ON)
-
-# include (cmake/CPM.cmake) cpmaddpackage
-# ("gh:TheLartians/PackageProject.cmake@1.8.0")
-
-option (dots_and_boxes_INSTALLED_VERSION "Use installed package or use source code" OFF)
-
-if (dots_and_boxes_INSTALLED_VERSION)
-  # "find_package" for using compiled package
-  # CONFIG for finding helloConfig.cmake Not finding FindHello.cmake
-  # REQUIRED for jump error when not found
-  # list(APPEND CMAKE_PREFIX_PATH "/PATH") for simple path
-  find_package (
-    #hello CONFIG REQUIRED PATHS ${CMAKE_CURRENT_SOURCE_DIR}/../install/project
-    dots_and_boxes CONFIG REQUIRED
-  )
-else ()
-  # "CPMAddPackage" for adding source code
-  CPMAddPackage(
-    NAME dots_and_boxes
-    SOURCE_DIR ${CMAKE_CURRENT_LIST_DIR}/../dots_and_boxes
-  )
+# 透過 CPM 引入 doctest 測試框架
 cpmaddpackage(
-  NAME nlohmann_json
-  VERSION 3.11.2
-  GITHUB_REPOSITORY nlohmann/json
+  NAME doctest
+  VERSION 2.4.11
+  GITHUB_REPOSITORY doctest/doctest
 )
 
-endif ()
+# 自動收集 test 目錄下的所有 .cpp 檔案
+# 加上 CONFIGURE_DEPENDS 確保未來你新增檔案時，Ninja 會自動重新生成依賴！
+file(GLOB TEST_SOURCES CONFIGURE_DEPENDS "test/*.cpp")
 
+# 將收集到的變數傳給 add_executable
+add_executable (alphazero_tests ${TEST_SOURCES})
 
-# c++ header
-file (
-  GLOB_RECURSE
-  headers
-  CONFIGURE_DEPENDS
-  "${CMAKE_CURRENT_SOURCE_DIR}/include/*.h"
-  "${CMAKE_CURRENT_SOURCE_DIR}/include/*.hpp"
-)
-# c++ sources
-file (
-  GLOB_RECURSE
-  sources
-  CONFIGURE_DEPENDS
-  "${CMAKE_CURRENT_SOURCE_DIR}/source/*.cpp"
-  "${CMAKE_CURRENT_SOURCE_DIR}/source/*.cu"
-  "${CMAKE_CURRENT_SOURCE_DIR}/source/*.hpp"
-)
-# c++ modules
-file (
-  GLOB_RECURSE
-  modules
-  CONFIGURE_DEPENDS
-  "${CMAKE_CURRENT_SOURCE_DIR}/source/*.cppm"
-  "${CMAKE_CURRENT_SOURCE_DIR}/source/*.ixx"
-)
-# qt6
-find_package (Qt6 REQUIRED COMPONENTS Core Widgets)
-message("${sources}")
+# 加入優化參數
+target_compile_options (alphazero_tests PRIVATE -O3 -march=native -flto)
+target_link_options (alphazero_tests PRIVATE -O3 -march=native -flto)
 
-add_executable (${PROJECT_NAME} ${sources})
+# 連結你的 C++ 核心與 doctest
+target_link_libraries (alphazero_tests PUBLIC alphazero_lib doctest::doctest)
 
-# add_library ( ${PROJECT_NAME} ${sources} # PUBLIC FILE_SET # CXX_MODULES FILES
-# # c++ module )
+# ==========================================
+# Python 綁定模組 (Pybind11)
+# ==========================================
 
-# MSVC-CXX for PROJ
-target_compile_options (
-  ${PROJECT_NAME} PUBLIC "$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/permissive->"
+# 1. 確保系統有安裝 Python 開發環境 (Python 3.6+)
+# (如果找不到，請在終端機安裝：sudo apt install python3-dev)
+find_package(Python COMPONENTS Interpreter Development REQUIRED)
+
+# 2. 透過 CPM 下載 pybind11
+cpmaddpackage(
+  NAME pybind11
+  VERSION 2.11.1
+  GITHUB_REPOSITORY pybind/pybind11
 )
 
-# headers for PROJ
-target_include_directories (
-  ${PROJECT_NAME} PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-                         $<INSTALL_INTERFACE:include>
-                         ${nlohmann_json_SOURCE_DIR}/include
+# 3. 建立 Python 擴展庫 (.so 檔)
+# 注意：這裡使用的是 pybind11_add_module，而不是傳統的 add_library
+# 這裡將編譯出的模組命名為 alphazero_core (必須與 PYBIND11_MODULE 的名字完全一致)
+pybind11_add_module(alphazero_core source/pybind.cpp)
+
+# 4. 連結你的 C++ 核心與加入優化參數
+target_compile_options(alphazero_core PRIVATE -O3 -march=native -flto)
+target_link_options(alphazero_core PRIVATE -O3 -march=native -flto)
+
+target_link_libraries(alphazero_core PRIVATE alphazero_lib)
+#target_include_directories(alphazero_lib PUBLIC ${onnxruntime_SOURCE_DIR}/include)
+#target_link_libraries(alphazero_lib PUBLIC ${onnxruntime_SOURCE_DIR}/lib/libonnxruntime.so)
+target_link_libraries(alphazero_core PRIVATE ${onnxruntime_SOURCE_DIR}/lib/libonnxruntime.so)
+
+###################
+# 加入實戰對弈的可執行檔
+####################
+add_executable(play_game source/play.cpp)
+
+target_link_libraries(play_game PRIVATE
+  alphazero_lib
+  ${onnxruntime_SOURCE_DIR}/lib/libonnxruntime.so
 )
-
-# qt lib for PROJ
-target_link_libraries (${PROJECT_NAME} PUBLIC Qt6::Core Qt6::Widgets dots_and_boxes::dots_and_boxes)
-
-string (TOLOWER ${PROJECT_NAME}/version.h VERSION_HEADER_LOCATION)
-
-install (
-  TARGETS ${PROJECT_NAME}
-  ARCHIVE DESTINATION lib
-  LIBRARY DESTINATION lib
-  RUNTIME DESTINATION bin
-)
-
-install (FILES ${headers} DESTINATION include)
-
- #packageproject ( NAME ${PROJECT_NAME} VERSION ${PROJECT_VERSION} NAMESPACE
- #${PROJECT_NAME} BINARY_DIR ${PROJECT_BINARY_DIR} INCLUDE_DIR
- #${PROJECT_SOURCE_DIR}/include INCLUDE_DESTINATION
- #include/${PROJECT_NAME}-${PROJECT_VERSION} VERSION_HEADER
- #"${VERSION_HEADER_LOCATION}" COMPATIBILITY SameMajorVersion )
 

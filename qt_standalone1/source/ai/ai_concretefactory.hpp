@@ -1,57 +1,40 @@
 #pragma once
 #include "aifactory.hpp"
+#include <Monitor_stats.hpp>
+#include <ai/Negamax_TT_subboard_Stuckboard_par.hpp>
+#include <string>
 /*
  */
-class HumanFactory: public AIFactory {
+class Human_factory: public AIFactory {
 public:
-  static constexpr std::string name= "Human";
+  static constexpr const char* name= "Human";
   QString getName() const override { return QString::fromUtf8(name); }
-  AIConfigWidget* createConfigWidget(QWidget* parent) const override {
-    return new HumanConfig(parent);
+  Ai_config_widget* createConfigWidget(QWidget* parent) const override {
+    return new Human_config(parent);
   }
-  std::unique_ptr<AI_Interface> createAI(const QVariantMap&) const override {
+  std::unique_ptr<Ai_interface> createAI(const QVariantMap&) const override {
     return nullptr;
   }
 };
 /*
  */
-class BasicMCTSFactory: public AIFactory {
+class Negamax_par_factory: public AIFactory {
 public:
-  static constexpr std::string name= "Basic MCTS";
+  static constexpr const char* name= "Negamax TT Stuckboard Par";
   QString getName() const override { return QString::fromUtf8(name); }
-  AIConfigWidget* createConfigWidget(QWidget* parent) const override {
-    return new BasicMCTSConfig(parent);
+  Ai_config_widget* createConfigWidget(QWidget* parent) const override {
+    return new Negamax_par_config(parent);
   }
-  std::unique_ptr<AI_Interface> createAI(const QVariantMap& params) const override {
-    int runtime= params.value("runtime", 4000).toInt();
-    return std::make_unique<AI_Adapter<Basic_MCTS>>(Basic_MCTS(runtime), name);
-  }
-};
-/*
- */
-class BasicNegamaxFactory: public AIFactory {
-public:
-  static constexpr std::string name= "Basic Negamax";
-  QString getName() const override { return QString::fromUtf8(name); }
-  AIConfigWidget* createConfigWidget(QWidget* parent) const override {
-    return new BasicNegamaxConfig(parent);
-  }
-  std::unique_ptr<AI_Interface> createAI(const QVariantMap& params) const override {
-    int depth= params.value("depth", 4).toInt();
-    return std::make_unique<AI_Adapter<Basic_negamax<Monitor_stats>>>(
-        Basic_negamax<Monitor_stats>(depth), name);
-  }
-};
-class NegamaxFactory: public AIFactory {
-public:
-  static constexpr std::string name= "Negamax";
-  QString getName() const override { return QString::fromUtf8(name); }
-  AIConfigWidget* createConfigWidget(QWidget* parent) const override {
-    return new NegamaxConfig(parent);
-  }
-  std::unique_ptr<AI_Interface> createAI(const QVariantMap& params) const override {
-    int depth= params.value("depth", 4).toInt();
-    return std::make_unique<AI_Adapter<Negamax<Monitor_stats>>>(
-        Negamax<Monitor_stats>(depth), name);
+  std::unique_ptr<Ai_interface> createAI(const QVariantMap& params) const override {
+    int depth= params.value("depth", 24).toInt();
+    size_t tt_capacity= params.value("tt_capacity", 1 << 24).toULongLong();
+    int threads= params.value("threads", 4).toInt();
+    // 1. 先動態配置 AI 物件 (指標)
+    auto ai_ptr= std::make_unique<Negamax_TT_subboard_Stuckboard_par<Monitor_stats>>(
+        depth, tt_capacity, threads);
+    // 2. 將該指標 Move 進 Ai_adapter 中
+    return std::make_unique<
+        Ai_adapter<Negamax_TT_subboard_Stuckboard_par<Monitor_stats>>>(
+        std::move(ai_ptr), std::string(name));
   }
 };

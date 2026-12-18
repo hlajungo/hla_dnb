@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <title>Trace Tree Validator & Parser Test</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: monospace, 'Segoe UI', sans-serif; }
+    body { background-color: #1e1e1e; color: #d4d4d4; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+    header { background: #252526; padding: 10px 16px; border-bottom: 1px solid #333; display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
+    button, select { background: #333; color: #fff; border: 1px solid #555; padding: 5px 10px; border-radius: 4px; cursor: pointer; font-size: 13px; }
+    button:hover, select:hover { background: #444; }
+    .btn-upload { background: #0e639c; border: none; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 13px; color: #fff; }
+    .btn-upload:hover { background: #1177bb; }
+    input[type="file"] { display: none; }
+
+    #main { display: flex; flex: 1; overflow: hidden; }
+    #left-panel { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #181818; border-right: 1px solid #333; padding: 20px; }
+    #right-panel { width: 560px; background: #252526; padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+
+    canvas.board-preview { background: #111; border: 1px solid #444; border-radius: 6px; box-shadow: 0 4px 8px rgba(0,0,0,0.5); }
+    canvas.thumb-canvas { background: #151515; border: 1px solid #3a3a3a; border-radius: 4px; }
+
+    .card { background: #1e1e1e; padding: 12px 14px; border-radius: 6px; border: 1px solid #333; line-height: 1.5; font-size: 13px; }
+    .card-title { color: #4ec9b0; font-weight: bold; border-bottom: 1px dashed #444; padding-bottom: 4px; margin-bottom: 8px; font-size: 14px; display: flex; justify-content: space-between; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; }
+    .label { color: #888; }
+    .val { color: #e0e0e0; font-weight: bold; word-break: break-all; }
+    .success { color: #4CAF50; font-weight: bold; }
+    .error { color: #F44336; font-weight: bold; }
+    .highlight { color: #ce9178; }
+
+    /* 遮罩視覺化網格 */
+    .mask-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(115px, 1fr)); gap: 10px; margin-top: 8px; }
+    .mask-card { background: #242424; border: 1px solid #3a3a3a; border-radius: 4px; padding: 6px; text-align: center; display: flex; flex-direction: column; align-items: center; }
+    .mask-name { font-size: 11px; color: #9cdcfe; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+
+    /* 父節點歷史列表 */
+    .visits-table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 12px; }
+    .visits-table th, .visits-table td { border: 1px solid #333; padding: 6px 8px; text-align: left; vertical-align: middle; }
+    .visits-table th { background: #2d2d2d; color: #aaa; }
+    .status-badge { display: inline-block; background: #2a2d2e; border: 1px solid #444; border-radius: 3px; padding: 1px 6px; font-size: 11px; color: #ce9178; }
+
+    /* 跳轉按鈕樣式 */
+    .jump-btn { background: #0e639c; color: #fff; border: 1px solid #1177bb; padding: 4px 10px; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: bold; }
+    .jump-btn:hover { background: #1177bb; }
+    .jump-btn:disabled { background: #333; color: #666; border-color: #444; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+
+  <header>
+    <label class="btn-upload">
+      📁 載入 Trace 檔案
+      <input type="file" id="fileInput">
+    </label>
+    <span id="fileStatus" style="font-size: 13px; color: #888;">尚未載入檔案</span>
+
+    <div style="flex: 1;"></div>
+
+    <span>跳轉區間：</span>
+    <select id="bucketSelect" disabled>
+      <option>請先載入檔案</option>
+    </select>
+
+    <div style="border-left: 1px solid #555; height: 20px; margin: 0 8px;"></div>
+
+    <button id="btnPrev" disabled>◀ 上一個</button>
+    <span id="currentIndexDisplay" style="min-width: 90px; text-align: center; font-weight: bold;">- / -</span>
+    <button id="btnNext" disabled>下一個 ▶</button>
+  </header>
+
+  <div id="main">
+    <div id="left-panel">
+      <div id="boardTitle" style="margin-bottom: 12px; color: #888; font-size: 14px;">Canonical Bitboard 局面渲染</div>
+      <canvas id="boardCanvas" class="board-preview" width="300" height="300"></canvas>
+      <div id="boardOccupiedText" style="margin-top: 15px; font-size: 13px; color: #aaa;">已佔領邊數: - | 剩餘空邊: -</div>
+    </div>
+
+    <div id="right-panel">
+      <!-- 1. Header 與 Schema 自描述檢驗 -->
+      <div class="card" id="headerCard">
+        <div class="card-title">
+          <span>🛠 Header & Schema 自描述</span>
+          <span id="headerVerifyBadge" class="label">等待載入</span>
+        </div>
+        <div id="headerInfoResult" class="grid-2">
+          <div><span class="label">Header / Entry:</span> <span class="val">-</span></div>
+          <div><span class="label">盤面尺寸:</span> <span class="val">-</span></div>
+          <div><span class="label">總資料筆數:</span> <span class="val">-</span></div>
+          <div><span class="label">Order Type:</span> <span class="val">-</span></div>
+        </div>
+      </div>
+
+      <!-- 2. Mapping Table 區間驗證報告 -->
+      <div class="card" id="validationCard">
+        <div class="card-title">✅ 區間驗證報告 (Mapping Table)</div>
+        <div id="validationResult" style="color: #888;">請選擇上方「跳轉區間」進行驗證...</div>
+      </div>
+
+      <!-- 3. Entry 數據完整欄位顯示 -->
+      <div class="card" id="nodeInfoCard">
+        <div class="card-title">📄 當前 Entry 數據</div>
+        <div id="nodeBasicResult">無資料</div>
+
+        <!-- 靜態剪枝與展開邊遮罩 (視覺化小圖) -->
+        <div style="margin-top: 12px; border-top: 1px dashed #333; padding-top: 8px;">
+          <span class="label" style="font-weight: bold;">靜態剪枝與展開邊遮罩預覽:</span>
+          <div class="mask-grid" id="maskGrid"></div>
+        </div>
+
+        <!-- 父節點來訪歷史 -->
+        <div style="margin-top: 12px; border-top: 1px dashed #333; padding-top: 8px;">
+          <span class="label" style="font-weight: bold;">父節點來訪歷史 (Visited Parents):</span>
+          <table class="visits-table">
+            <thead>
+              <tr>
+                <th style="width: 75px;">父局面圖</th>
+                <th>來訪 ID (Visit ID)</th>
+                <th>結算狀態 (Visited Status)</th>
+                <th style="width: 65px; text-align: center;">操作</th>
+              </tr>
+            </thead>
+            <tbody id="visitsTbody">
+              <tr><td colspan="4" style="color:#777; text-align:center;">無來訪紀錄</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script src="../js/position.js"></script>
+<script src="../js/parser.js"></script>
+<script src="../js/entry_inspector.js"></script>
+
+<script>
+window.addEventListener('DOMContentLoaded', () => {
+  let parser = null;
+  let renderer = null;
+  let inspector = null;
+  let currentIndex = 0;
+
+  const fileInput = document.getElementById('fileInput');
+  const fileStatus = document.getElementById('fileStatus');
+  const bucketSelect = document.getElementById('bucketSelect');
+  const btnPrev = document.getElementById('btnPrev');
+  const btnNext = document.getElementById('btnNext');
+  const currentIndexDisplay = document.getElementById('currentIndexDisplay');
+  const headerVerifyBadge = document.getElementById('headerVerifyBadge');
+  const headerInfoResult = document.getElementById('headerInfoResult');
+  const validationResult = document.getElementById('validationResult');
+  const nodeInfoCard = document.getElementById('nodeInfoCard');
+  const boardCanvas = document.getElementById('boardCanvas');
+  const boardOccupiedText = document.getElementById('boardOccupiedText');
+  const boardTitle = document.getElementById('boardTitle');
+
+  // 初始化通用檢查器模組
+  inspector = new EntryInspector(nodeInfoCard, {
+    onJump: (targetIndex) => {
+      goToIndex(targetIndex);
+    }
+  });
+
+  function countSetBits(n) {
+    let count = 0;
+    while (n > 0n) {
+      if ((n & 1n) === 1n) count++;
+      n >>= 1n;
+    }
+    return count;
+  }
+
+  function showError(message, detail = '') {
+    fileStatus.innerHTML = `<b class="error">❌ ${message}</b>`;
+    validationResult.innerHTML = `
+      <div class="error" style="background: rgba(244,67,54,0.1); padding: 10px; border-radius: 4px; border: 1px solid #f44336;">
+        <b>解析失敗:</b> ${message}<br>
+        <small style="color: #bbb;">${detail}</small>
+      </div>
+    `;
+    headerVerifyBadge.innerHTML = `<span class="error">解析出錯</span>`;
+  }
+
+  fileInput.addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    fileStatus.innerText = `讀取中: ${file.name}...`;
+
+    try {
+      if (typeof TraceTreeParser === 'undefined' || typeof PositionRenderer === 'undefined' || typeof EntryInspector === 'undefined') {
+        throw new Error("腳本載入不完全！請確認 parser.js、position.js 與 entry_inspector.js 是否皆已載入。");
+      }
+
+      const arrayBuffer = await file.arrayBuffer();
+      parser = new TraceTreeParser(arrayBuffer);
+
+      if (parser.totalEntries === 0) {
+        throw new Error(`Entry 總數為 0 (Header: ${parser.headerSize}B, 檔案: ${arrayBuffer.byteLength}B)`);
+      }
+
+      renderer = new PositionRenderer(parser.header.h, parser.header.w);
+      inspector.setContext(parser, renderer);
+
+      boardTitle.innerText = `Canonical Bitboard (${parser.header.h}x${parser.header.w} 盤面)`;
+      fileStatus.innerHTML = `<span class="success">✅ 載入成功 (${file.name})</span>`;
+      headerVerifyBadge.innerHTML = `<span class="success">OK</span>`;
+
+      renderHeaderInfo();
+      initBucketSelect();
+      goToIndex(0);
+
+    } catch (err) {
+      console.error('[Validator Error]', err);
+      showError(err.message, err.stack || '');
+    }
+  });
+
+  function renderHeaderInfo() {
+    const h = parser.header;
+    const s = parser.schema;
+
+    headerInfoResult.innerHTML = `
+      <div><span class="label">Header / Entry:</span> <span class="val">${parser.headerSize}B / ${parser.entrySize}B</span></div>
+      <div><span class="label">盤面尺寸:</span> <span class="val">${h.h}x${h.w} (${parser.numEdges} 邊)</span></div>
+      <div><span class="label">edge_t / score_t:</span> <span class="val">${h.edge_t_size}B / ${h.relative_score_t_size}B</span></div>
+      <div><span class="label">總資料筆數:</span> <span class="val highlight">${parser.totalEntries}</span></div>
+      <div><span class="label">Order Type:</span> <span class="val">${h.edge_order_type === 0 ? 'H-then-V (0)' : h.edge_order_type}</span></div>
+      <div style="grid-column: 1 / -1; margin-top: 6px; border-top: 1px dashed #333; padding-top: 6px;">
+        <span class="label">Schema 偏移:</span>
+        board:+${s.board}B, alpha:+${s.alpha}B, score:+${s.score}B, masks:+${s.evaluated_moves_mask}B, visits:+${s.visited_id}B
+      </div>
+    `;
+  }
+
+  function initBucketSelect() {
+    bucketSelect.innerHTML = '<option value="-1">選擇空邊數區間...</option>';
+
+    let validBucketCount = 0;
+    for (let e = 0; e <= parser.numEdges; e++) {
+      const bucket = parser.getBucketRange(e);
+      if (bucket) {
+        validBucketCount++;
+        let opt = document.createElement('option');
+        opt.value = e;
+        opt.innerText = `空邊 = ${e} (起點: ${bucket.start}, 共 ${bucket.count} 筆)`;
+        bucketSelect.appendChild(opt);
+      }
+    }
+
+    bucketSelect.disabled = validBucketCount === 0;
+    btnPrev.disabled = false;
+    btnNext.disabled = false;
+  }
+
+  bucketSelect.addEventListener('change', (e) => {
+    const targetEmpty = parseInt(e.target.value);
+    if (targetEmpty === -1 || !parser) return;
+
+    const bucket = parser.getBucketRange(targetEmpty);
+    if (!bucket) {
+      validationResult.innerHTML = `<span class="error">找不到空邊數 ${targetEmpty} 的區間</span>`;
+      return;
+    }
+
+    const firstEntry = parser.getEntry(bucket.start);
+    const lastEntry = parser.getEntry(bucket.end);
+
+    const firstEmpty = parser.numEdges - countSetBits(firstEntry.board);
+    const lastEmpty = parser.numEdges - countSetBits(lastEntry.board);
+
+    const firstValid = firstEmpty === targetEmpty;
+    const lastValid = lastEmpty === targetEmpty;
+
+    validationResult.innerHTML = `
+      <div><span class="label">目標空邊區間：</span> <span class="highlight">${targetEmpty}</span> (總計 ${bucket.count} 筆)</div>
+      <div style="margin-top: 6px;"><span class="label">起點 Index [${bucket.start}]:</span> 實際空邊 ${firstEmpty}
+        ${firstValid ? '<span class="success">✔ 正確</span>' : '<span class="error">❌ 錯誤</span>'}
+      </div>
+      <div><span class="label">終點 Index [${bucket.end}]:</span> 實際空邊 ${lastEmpty}
+        ${lastValid ? '<span class="success">✔ 正確</span>' : '<span class="error">❌ 錯誤</span>'}
+      </div>
+    `;
+
+    goToIndex(bucket.start);
+  });
+
+  btnPrev.addEventListener('click', () => goToIndex(currentIndex - 1));
+  btnNext.addEventListener('click', () => goToIndex(currentIndex + 1));
+
+  function goToIndex(idx) {
+    if (!parser || idx < 0 || idx >= parser.totalEntries) return;
+    currentIndex = idx;
+    currentIndexDisplay.innerText = `${idx} / ${parser.totalEntries - 1}`;
+
+    const entry = parser.getEntry(idx);
+    if (!entry) return;
+
+    // 1. 左側主畫布渲染
+    renderer.render(boardCanvas, [
+      { mask: entry.board, color: '#4ec9b0', width: 6 }
+    ], 30);
+
+    const occupiedEdges = countSetBits(entry.board);
+    const emptyEdges = parser.numEdges - occupiedEdges;
+    boardOccupiedText.innerText = `已佔領邊數: ${occupiedEdges} | 剩餘空邊: ${emptyEdges}`;
+
+    // 2. 右側面板委派給 EntryInspector 模組統一渲染
+    inspector.inspect(entry);
+  }
+
+  window.goToIndex = goToIndex;
+});
+</script>
+</body>
+</html>
