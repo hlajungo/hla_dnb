@@ -39,6 +39,7 @@ cpmaddpackage(
 # ==========================================
 # 2. 全域編譯開關
 # ==========================================
+include(CTest)
 option(TEST_VERBOSE "Enable verbose output for unit tests" OFF)
 option(BUILD_BOARD_VISION "Build the OpenCV-based vision module" OFF)
 option(BUILD_SERVER_MAIN "Build the Replxx-based server terminal" OFF)
@@ -85,14 +86,17 @@ endif()
 # ==========================================
 # 4. 系統唯一進入點：主執行檔 (The ONLY Executable)
 # ==========================================
-add_executable(dnb_hla source/main.cpp)
+add_executable(hla_dnb
+  source/main.cpp
+  source/completion.cpp
+)
 
 # 效能最佳化鐵律
-set_property(TARGET dnb_hla PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
-target_compile_options(dnb_hla PRIVATE -O3 -march=native)
+set_property(TARGET hla_dnb PROPERTY INTERPROCEDURAL_OPTIMIZATION TRUE)
+target_compile_options(hla_dnb PRIVATE -O3 -march=native)
 
 # 給 main.cpp 所有模組的路徑
-target_include_directories(dnb_hla PRIVATE
+target_include_directories(hla_dnb PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/hla_dnb/include
     ${CMAKE_CURRENT_SOURCE_DIR}/board_vision/include
     ${CMAKE_CURRENT_SOURCE_DIR}/alphazero/include
@@ -100,25 +104,48 @@ target_include_directories(dnb_hla PRIVATE
 )
 
 # 核心庫無條件連結
-target_link_libraries(dnb_hla PRIVATE hla_dnb)
+target_link_libraries(hla_dnb PRIVATE hla_dnb_core)
 
 # ==========================================
 # 5. 優雅降級 (Graceful Degradation) 巨集與連結注入
 # ==========================================
 # 假設 board_vision 子專案產生的函式庫名稱為 board_vision
 if(BUILD_BOARD_VISION)
-    target_link_libraries(dnb_hla PRIVATE board_vision)
-    target_compile_definitions(dnb_hla PRIVATE ENABLE_BOARD_VISION)
+    target_link_libraries(hla_dnb PRIVATE board_vision)
+    target_compile_definitions(hla_dnb PRIVATE ENABLE_BOARD_VISION)
 endif()
 
 # 假設 alphazero 子專案產生的函式庫名稱為 alphazero
 if(BUILD_ALPHAZERO)
-    target_link_libraries(dnb_hla PRIVATE alphazero)
-    target_compile_definitions(dnb_hla PRIVATE ENABLE_ALPHAZERO)
+    target_link_libraries(hla_dnb PRIVATE alphazero)
+    target_compile_definitions(hla_dnb PRIVATE ENABLE_ALPHAZERO)
 endif()
 
 if(BUILD_LUDII)
-    target_link_libraries(dnb_hla PRIVATE ludii)
-    target_compile_definitions(dnb_hla PRIVATE ENABLE_LUDII)
+    target_link_libraries(hla_dnb PRIVATE ludii)
+    target_compile_definitions(hla_dnb PRIVATE ENABLE_LUDII)
+endif()
+
+# ==========================================
+# 6. 解耦 CLI 路徑煙霧測試 (CTest)
+# ==========================================
+if(BUILD_TESTING)
+    add_test(NAME cli_help_and_completion
+        COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/test/cli/test_help_and_completion.sh" "$<TARGET_FILE:hla_dnb>"
+    )
+    add_test(NAME cli_validate
+        COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/test/cli/test_validate.sh" "$<TARGET_FILE:hla_dnb>"
+    )
+    add_test(NAME cli_solve
+        COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/test/cli/test_solve.sh" "$<TARGET_FILE:hla_dnb>"
+    )
+    add_test(NAME cli_trace_tree
+        COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/test/cli/test_trace_tree.sh" "$<TARGET_FILE:hla_dnb>"
+    )
+    if(BUILD_LUDII)
+        add_test(NAME cli_ludii
+            COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/test/cli/test_ludii.sh" "$<TARGET_FILE:hla_dnb>"
+        )
+    endif()
 endif()
 

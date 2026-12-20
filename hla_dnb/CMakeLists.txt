@@ -33,8 +33,9 @@ option(HLA_DNB_ENABLE_STUCKBOARD_MOVE_FILTERING "Enable Stuckboard Move Filterin
 # ==========================================
 # 2. HLA DNB 核心靜態函式庫 (STATIC Library)
 # ==========================================
-# 自動收集 cli 與 run 目錄下的所有實作檔
-file(GLOB_RECURSE HLA_DNB_SOURCES 
+# 自動收集 ai、cli、run、trace 與 monitor 目錄下的所有實作檔
+file(GLOB_RECURSE HLA_DNB_SOURCES CONFIGURE_DEPENDS
+    "source/ai/*.cpp"
     "source/cli/*.cpp"
     "source/run/*.cpp"
     "source/trace/*.cpp"
@@ -42,17 +43,17 @@ file(GLOB_RECURSE HLA_DNB_SOURCES
 )
 
 # 宣告為實體靜態函式庫
-add_library(hla_dnb STATIC ${HLA_DNB_SOURCES})
+add_library(hla_dnb_core STATIC ${HLA_DNB_SOURCES})
 
-target_include_directories(hla_dnb PUBLIC 
+target_include_directories(hla_dnb_core PUBLIC 
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
 )
 
 # 連結第三方庫 (請確保上層 CMake 已匯入這些套件)
-target_link_libraries(hla_dnb PUBLIC nlohmann_json::nlohmann_json CLI11::CLI11)
+target_link_libraries(hla_dnb_core PUBLIC nlohmann_json::nlohmann_json CLI11::CLI11)
 
 # 注入帶前綴的巨集
-target_compile_definitions(hla_dnb PUBLIC
+target_compile_definitions(hla_dnb_core PUBLIC
     PROJECT_ROOT_DIR=\"${CMAKE_SOURCE_DIR}\"
     HLA_DNB_BOARD_H=${HLA_DNB_BOARD_H}
     HLA_DNB_BOARD_W=${HLA_DNB_BOARD_W}

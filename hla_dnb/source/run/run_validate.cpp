@@ -1,8 +1,8 @@
+#include "hla_dnb/run/run_validate.hpp"
 #include "hla_dnb/ai/ai_global.hpp"
 #include "hla_dnb/core/fixed_vector.hpp"
 #include "hla_dnb/core/position.hpp"
 #include "hla_dnb/monitor/monitor_stats.hpp"
-#include "hla_dnb/run/run_validate.hpp"
 // 必須引入所有可能被實例化的 AI 引擎！否則編譯器怎麼找得到宣告！
 #include "hla_dnb/ai/negamax_tt.hpp"
 #include "hla_dnb/ai/negamax_tt_sd2.hpp"
@@ -13,6 +13,7 @@
 #include <fstream>
 #include <iostream>
 #include <random>
+#include <unistd.h>
 #include <vector>
 namespace fs= std::filesystem;
 // JIT 巨集對齊
@@ -39,30 +40,34 @@ namespace hla_dnb::run {
 void run_validate(jit::Jit_board board, jit::Jit_ai ai1, jit::Jit_ai ai2,
     int num_max_empty_e, int num_run, const std::string& log_file, uint32_t seed,
     const std::string& tag) {
-  std::string build_dir= std::format("build_worker_{}", getpid());
-  std::string cache_dir= ".cpm_cache";
-  // 將來源目錄設定為編譯時注入的專案根目錄
-  std::string src_dir= PROJECT_ROOT_DIR;
+  const fs::path project_root= jit::resolve_project_root();
+  const fs::path build_dir= project_root / std::format("build_worker_{}", getpid());
+  const fs::path cache_dir= project_root / ".cpm_cache";
+  const fs::path worker_bin= build_dir / "bin" / "hla_dnb";
   std::cout << "[VALIDATE JIT] Compiling specific worker in " << build_dir << "...\n";
-  // 修改 -S 的對象為 src_dir
   std::string cmake_config= std::format(
-      "cmake -S \"{}\" -B {} -G Ninja -DHLA_DNB_BOARD_H={} -DHLA_DNB_BOARD_W={} "
-      "-DHLA_DNB_AI1_TT_SIZE={} -DHLA_DNB_AI2_TT_SIZE={} -DCPM_SOURCE_CACHE={} "
-      "-DHLA_DNB_AI1_CLASS={} -DHLA_DNB_AI2_CLASS={}",
-      src_dir, build_dir, board.h, board.w, ai1.tt_size, ai2.tt_size, cache_dir, ai1.name,
-      ai2.name);
+      "cmake -S \"{}\" -B \"{}\" -G Ninja -DBUILD_TESTING=OFF -DHLA_DNB_BOARD_H={} "
+      "-DHLA_DNB_BOARD_W={} -DHLA_DNB_AI1_TT_SIZE={} -DHLA_DNB_AI2_TT_SIZE={} "
+      "-DCPM_SOURCE_CACHE=\"{}\" -DHLA_DNB_AI1_CLASS={} -DHLA_DNB_AI2_CLASS={}",
+      project_root.string(), build_dir.string(), board.h, board.w, ai1.tt_size,
+      ai2.tt_size, cache_dir.string(), ai1.name, ai2.name);
   cmake_config+= " > /dev/null";
-  // 後續的 build 與 run 邏輯保持不變
-  std::string cmake_build= std::format("cmake --build {} --target dnb_hla", build_dir);
-  std::string run_worker= std::format("./{}/bin/dnb_hla _internal_validate -E {} "
-                                      "--num_run {} --log \"{}\" --seed {} --tag \"{}\"",
-      build_dir, num_max_empty_e, num_run, log_file, seed, tag);
+  std::string cmake_build=
+      std::format("cmake --build \"{}\" --target hla_dnb", build_dir.string());
+  std::string run_worker=
+      std::format("\"{}\" _internal_validate -E {} --num_run {} --log \"{}\" --seed {} "
+                  "--tag \"{}\"",
+          worker_bin.string(), num_max_empty_e, num_run, log_file, seed, tag);
   if(std::system(cmake_config.c_str()) != 0) {
     std::cerr << "[FATAL] CMake Configure failed!\n";
+    std::error_code ec;
+    fs::remove_all(build_dir, ec);
     std::exit(EXIT_FAILURE);
   }
   if(std::system(cmake_build.c_str()) != 0) {
     std::cerr << "[FATAL] CMake Build failed!\n";
+    std::error_code ec;
+    fs::remove_all(build_dir, ec);
     std::exit(EXIT_FAILURE);
   }
   std::cout << "[VALIDATE JIT] Launching worker...\n";

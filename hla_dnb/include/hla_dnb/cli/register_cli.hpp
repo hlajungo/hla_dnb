@@ -1,7 +1,8 @@
 #pragma once
 #include <CLI/CLI.hpp>
 #include <cstdlib>
-namespace hla_dnb::cli {
+#include <iostream>
+namespace hla_dnb::hla_dnb::cli {
 #ifndef DISABLE_HLA_DNB
 void register_cli(CLI::App& app);
 #else
@@ -13,4 +14,4 @@ inline void register_cli(CLI::App& app) {
   });
 }
 #endif
-} // namespace hla_dnb::cli
+} // namespace hla_dnb::hla_dnb::cli

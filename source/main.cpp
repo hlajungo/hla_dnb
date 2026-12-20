@@ -1,20 +1,18 @@
-#include "hla_dnb/cli/register.hpp"
+#include "completion.hpp"
+#include "hla_dnb/cli/register_cli.hpp"
 #ifdef ENABLE_LUDII
-#include "ludii_entry.hpp"
+#include "ludii/cli/register_cli.hpp"
 #endif
-//#include "alphazero/cli/register.hpp"
-//#include "board_vision/cli/register.hpp"
-// 根據你的模組繼續往下加...
 #include <CLI/CLI.hpp>
+#define HLA_DNB_REGISTER_MODULE(subproj, app) ::hla_dnb::subproj::cli::register_cli(app)
 int main(int argc, char** argv) {
-  CLI::App app{ "Dots and Boxes Unified Toolchain", "dnb_hla" };
-  app.require_subcommand(1); // 嚴格要求輸入子指令
-  hla_dnb::cli::register_cli(app);
+  CLI::App app{ "Dots and Boxes Unified Toolchain", "hla_dnb" };
+  app.require_subcommand(1);
+  ::hla_dnb::completion::register_completion(app);
+  HLA_DNB_REGISTER_MODULE(hla_dnb, app);
 #ifdef ENABLE_LUDII
-  hla_dnb::ludii::register_cli(app, argc, argv);
+  HLA_DNB_REGISTER_MODULE(ludii, app);
 #endif
-  //board_vision::cli::register_cli(app);
-  //alphazero::cli::register_cli(app);
   CLI11_PARSE(app, argc, argv);
   return 0;
 }

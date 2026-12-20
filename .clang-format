@@ -1,41 +1,70 @@
-BasedOnStyle: GNU
-IndentWidth: 2 # 2 space for indent
-UseTab: Never  # No Tab
-BreakBeforeBraces: Allman
-BraceWrapping:
-  AfterClass: true
-  AfterControlStatement: true
-  AfterFunction: true
-  AfterEnum: true
-  AfterStruct: true
-  AfterNamespace: true
-  AfterObjCDeclaration: true
-  AfterUnion: true
-  BeforeCatch: true
-  BeforeElse: true
-  IndentBraces: false
-  SplitEmptyFunction: true
-  SplitEmptyRecord: true
-ColumnLimit: 80  # 最長行
-
-
-BinPackParameters: false  # 所有 參數 不擠一行
-BinPackArguments: false  # 所有 呼叫 不擠一行
-
-  # "T *" -> "T*"
-  # "T &" -> "T&"
+  #BasedOnStyle: Google
+IndentWidth: 2
+TabWidth: 2
+UseTab: Never
+ColumnLimit: 90              # 不限制行長，盡量一行塞滿
+AllowShortIfStatementsOnASingleLine: true
+AllowShortLoopsOnASingleLine: true
+AllowShortFunctionsOnASingleLine: All
+AllowShortBlocksOnASingleLine: Always
+AllowShortCaseLabelsOnASingleLine: true
+Cpp11BracedListStyle: false
+BreakBeforeBraces: Attach             # { 跟在前一行後面
+KeepEmptyLinesAtTheStartOfBlocks: false
+IndentCaseLabels: false
+BinPackArguments: true
 PointerAlignment: Left
-ReferenceAlignment: Left
 
-  # all lambda new line
-AllowShortLambdasOnASingleLine: false
 
-  # template new line
-AlwaysBreakTemplateDeclarations: Yes
+  # Function parameter no new line unless too long
+BinPackParameters: true
+AlwaysBreakAfterDefinitionReturnType: None
+AlwaysBreakAfterReturnType: None # Return type not single line
+PenaltyReturnTypeOnItsOwnLine: 600000
 
-AllowAllParametersOfDeclarationOnNextLine: false
-AllowShortFunctionsOnASingleLine: Empty
-AlwaysBreakAfterReturnType: All  # 強制 return type 另起一行
-AlwaysBreakBeforeMultilineStrings: true
 
-AllowShortIfStatementsOnASingleLine: false
+SpaceAfterCStyleCast: false
+SpaceAfterLogicalNot: false
+SpaceAfterTemplateKeyword: false
+SpaceAroundPointerQualifiers: Default
+SpaceBeforeAssignmentOperators: false
+SpaceBeforeCaseColon: false
+SpaceBeforeCpp11BracedList: false
+SpaceBeforeCtorInitializerColon: false
+SpaceBeforeInheritanceColon: false
+SpaceBeforeJsonColon: false
+SpaceBeforeParens: Custom
+SpaceBeforeParensOptions:
+  AfterControlStatements: false
+  AfterForeachMacros: false
+  AfterFunctionDeclarationName: false
+  AfterFunctionDefinitionName: false
+  AfterIfMacros: false
+  AfterOverloadedOperator: false
+  AfterPlacementOperator: false
+  AfterRequiresInClause: false
+  AfterRequiresInExpression: false
+  BeforeNonEmptyParentheses: false
+SpaceBeforeRangeBasedForLoopColon: false
+SpaceBeforeSquareBrackets: false
+SpacesInAngles: Never
+SpacesInContainerLiterals: false
+SpacesInParens: Custom
+SpacesInParensOptions:
+  InConditionalStatements: false
+  InCStyleCasts: false
+  InEmptyParentheses: false
+  Other: false
+
+  # C++ Init list no newline unless too long
+PackConstructorInitializers: BinPack
+  # New line of () will more denser
+AlignAfterOpenBracket: DontAlign
+ReflowComments: false
+
+IndentGotoLabels: false
+
+
+
+
+

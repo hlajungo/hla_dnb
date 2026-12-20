@@ -1,7 +1,7 @@
+#include "hla_dnb/run/run_trace_tree.hpp"
 #include "hla_dnb/ai/ai_global.hpp"
 #include "hla_dnb/core/position.hpp"
 #include "hla_dnb/monitor/monitor.hpp"
-#include "hla_dnb/run/run_trace_tree.hpp"
 #include "hla_dnb/trace/trace_logger.hpp"
 #include <cstdlib>
 #include <filesystem>
@@ -15,7 +15,7 @@
 #ifndef HLA_DNB_AI1_TT_SIZE
 #define HLA_DNB_AI1_TT_SIZE (1 << 24)
 #endif
-namespace fs = std::filesystem;
+namespace fs= std::filesystem;
 using namespace hla_dnb;
 using Trace_Tree_AI=
     ai::HLA_DNB_AI1_CLASS<HLA_DNB_AI1_TT_SIZE, monitor::Trace_tree_stats>;
@@ -36,24 +36,34 @@ static core::edge_t parse_bin_edges(const std::string& bin_str) {
 }
 void run_trace_tree(jit::Jit_board board, jit::Jit_ai ai, const std::string& edges_bin,
     int relative_score, int current_player, const std::string& out_file, uint32_t seed) {
-  std::string build_dir= std::format("build_worker_{}", getpid());
-  std::string cache_dir= ".cpm_cache";
+  const fs::path project_root= jit::resolve_project_root();
+  const fs::path build_dir= project_root / std::format("build_worker_{}", getpid());
+  const fs::path cache_dir= project_root / ".cpm_cache";
+  const fs::path worker_bin= build_dir / "bin" / "hla_dnb";
   std::cout << "[TRACE TREE JIT] Compiling specific worker in " << build_dir << "...\n";
-  std::string cmake_config=
-      std::format("cmake -S . -B {} -G Ninja -DHLA_DNB_BOARD_H={} -DHLA_DNB_BOARD_W={} "
-                  "-DHLA_DNB_AI1_TT_SIZE={} -DCPM_SOURCE_CACHE={} -DHLA_DNB_AI1_CLASS={}",
-          build_dir, board.h, board.w, ai.tt_size, cache_dir, ai.name);
+  std::string cmake_config= std::format(
+      "cmake -S \"{}\" -B \"{}\" -G Ninja -DBUILD_TESTING=OFF -DHLA_DNB_BOARD_H={} "
+      "-DHLA_DNB_BOARD_W={} -DHLA_DNB_AI1_TT_SIZE={} -DCPM_SOURCE_CACHE=\"{}\" "
+      "-DHLA_DNB_AI1_CLASS={}",
+      project_root.string(), build_dir.string(), board.h, board.w, ai.tt_size,
+      cache_dir.string(), ai.name);
   cmake_config+= " > /dev/null";
-  std::string cmake_build= std::format("cmake --build {} --target dnb_hla", build_dir);
-  std::string run_worker= std::format("./{}/bin/dnb_hla _internal_trace_tree --edges {} "
-                                      "--score {} --player {} --out \"{}\" --seed {}",
-      build_dir, edges_bin, relative_score, current_player, out_file, seed);
+  std::string cmake_build=
+      std::format("cmake --build \"{}\" --target hla_dnb", build_dir.string());
+  std::string run_worker=
+      std::format("\"{}\" _internal_trace_tree --edges \"{}\" --score {} --player {} "
+                  "--out \"{}\" --seed {}",
+          worker_bin.string(), edges_bin, relative_score, current_player, out_file, seed);
   if(std::system(cmake_config.c_str()) != 0) {
     std::cerr << "[FATAL] CMake Configure failed!\n";
+    std::error_code ec;
+    fs::remove_all(build_dir, ec);
     std::exit(EXIT_FAILURE);
   }
   if(std::system(cmake_build.c_str()) != 0) {
     std::cerr << "[FATAL] CMake Build failed!\n";
+    std::error_code ec;
+    fs::remove_all(build_dir, ec);
     std::exit(EXIT_FAILURE);
   }
   std::cout << "[TRACE TREE JIT] Launching tracing worker...\n";
